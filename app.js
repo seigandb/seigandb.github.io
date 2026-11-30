@@ -33,26 +33,50 @@ function orgs(){const p=params(),pref=p.get('pref')||'',q=p.get('q')||'',a=O.fil
 ;document.querySelector('#orgSearch').onsubmit=e=>{e.preventDefault();go('orgs',{pref,q:new FormData(e.target).get('q')})}}
 function org(){const o=O.find(x=>x.id===params().get('id'));if(!o){main.innerHTML=notice('組織が見つかりません');return}const a=C.filter(c=>c.org===o.name&&o.pref==='東京都');main.innerHTML=header(o.name+'議会',o.pref+'　｜　現在の閲覧範囲：この組織')+panel('組織情報','<p>'+link(o.url,'公式サイト')+'</p><p>一覧登録：'+(a.length?a.length+'件':'未取得')+'</p><p><a href="#orgs">地域・組織に戻る</a>　'+(a.length?'<a href="#search?org='+encodeURIComponent(o.name)+'">案件を検索</a>':'')+'</p>')+(a.length?panel('年度別一覧',[2026,2025,2024,2023,2022].map(y=>'<p><a href="#search?org='+encodeURIComponent(o.name)+'&year='+y+'">'+y+'年　'+a.filter(c=>c.year===y).length+'件</a></p>').join(''))+panel('掲載案件',sortCases(a).slice(0,8).map(entry).join('')):notice('案件一覧は未取得です。提出がないという意味ではありません。'))}
 
-let caseView='line';try{const v=localStorage.getItem('seiganCaseView');if(['line','timeline','minutes','table'].includes(v))caseView=v}catch{}
+
+const VIEW_MODES=[['cards','色分けカード'],['editorial','報道記事風'],['chat','対話形式'],['line','LINE風'],['compact','コンパクト'],['timeline','時系列'],['table','一覧表'],['minutes','議事録風']];
+let caseView='cards', caseFont=16, hiddenRoles=new Set();try{const v=localStorage.getItem('seiganCaseView');if(VIEW_MODES.some(x=>x[0]===v))caseView=v;const n=Number(localStorage.getItem('seiganCaseFont'));if(n>=12&&n<=24)caseFont=n}catch{}
+const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',chair:'議事進行',unknown:'発言者・役割未確認'};
 function caseHistory(c){
  const a=[{label:'掲載案件',date:String(c.year)+'年',text:c.title,role:'document'}];
  if(c.date)a.push({label:'受理・付託（公式記載）',date:c.date,text:c.committee||'担当委員会未確認',role:'procedure'});
  else if(c.committee)a.push({label:'担当委員会',date:'日付未確認',text:c.committee,role:'procedure'});
- for(const t of (c.events||[]))if(t)a.push({label:'審査経過（公式記載）',date:'',text:t,role:'procedure'});
+ for(const t of (c.events||[]))if(typeof t==='string'&&t)a.push({label:'審査経過（公式記載）',date:'',text:t,role:'procedure'});
+ for(const session of (Array.isArray(c.sessions)?c.sessions:[])){
+  if(!session||!Array.isArray(session.speeches))continue;
+  for(const sp of session.speeches){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
+   const role=['member','official','chair'].includes(sp.role)?sp.role:'unknown';
+   a.push({label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''});
+  }
+ }
  if(c.result||c.decision)a.push({label:'審査・議決結果',date:c.decision||'日付未確認',text:c.result||'結果未確認',role:'result'});
  return a;
 }
 function historyView(c){
- const modes=[['line','LINE風'],['timeline','時系列'],['minutes','議事録風'],['table','一覧表']];
- const a=caseHistory(c);
- const buttons='<div class="caseviews" role="group" aria-label="表示形式">'+modes.map(([v,t])=>'<button type="button" data-caseview="'+v+'" aria-pressed="'+(caseView===v)+'" class="'+(caseView===v?'active':'')+'">'+t+'</button>').join('')+'</div>';
+ const all=caseHistory(c),a=all.filter(x=>!hiddenRoles.has(x.role));
+ const buttons='<div class="caseviews no-print" role="group" aria-label="表示形式">'+VIEW_MODES.map(([v,t])=>'<button type="button" data-caseview="'+v+'" aria-pressed="'+(caseView===v)+'" class="'+(caseView===v?'active':'')+'">'+t+'</button>').join('')+'</div>';
+ const filters='<div class="viewtools no-print"><strong>表示調整</strong> '+Object.entries(roleNames).map(([v,t])=>'<label><input type="checkbox" data-historyrole="'+v+'" '+(!hiddenRoles.has(v)?'checked':'')+'> '+E(t)+'</label>').join('')+'<label>文字サイズ <select id="historyFont">'+[12,14,16,18,20,22,24].map(n=>'<option '+(caseFont===n?'selected':'')+' value="'+n+'">'+n+'px</option>').join('')+'</select></label><button type="button" data-printcase="1">印刷・PDF保存</button></div>';
+ const meta=x=>'<small class="recordmeta">'+E([x.date,x.session,x.party].filter(Boolean).join(' ｜ '))+'</small>';
+ const src=x=>x.source?'<small>'+link(x.source,'公式議事録')+'</small>':'';
+ const tag=x=>'<span class="recordtag">'+E(roleNames[x.role]||x.role)+'</span>';
+ const h=x=>'<h3>'+E(x.label)+'</h3>';
+ const p=x=>'<p class="recordtext">'+E(x.text)+'</p>';
  let body='';
- if(caseView==='line')body='<div class="casechat">'+a.map(x=>'<div class="chatitem '+(x.role==='procedure'?'right':'')+'"><small>'+E(x.date)+'</small><div class="chatlabel">'+E(x.label)+'</div><div class="bubble">'+E(x.text)+'</div></div>').join('')+'</div>';
- else if(caseView==='timeline')body='<ol class="casetime">'+a.map(x=>'<li><small>'+E(x.date)+'</small><h3>'+E(x.label)+'</h3><p>'+E(x.text)+'</p></li>').join('')+'</ol>';
- else if(caseView==='minutes')body='<div class="caseminutes">'+a.map(x=>'<article><h3>'+E(x.label)+' <small>'+E(x.date)+'</small></h3><p>'+E(x.text)+'</p></article>').join('')+'</div>';
- else body='<div class="tablewrap"><table><thead><tr><th>日付</th><th>記録種別</th><th>内容</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+E(x.date||'未確認')+'</td><td>'+E(x.label)+'</td><td>'+E(x.text)+'</td></tr>').join('')+'</tbody></table></div>';
- return '<section class="casehistory"><h2>案件の経過・表示形式</h2>'+buttons+notice('公式一覧の記載事項を表示しています。発言記録ではありません。未取得の議事録・本文・審査経過は補作しません。')+body+'<p>'+link(c.source,'公式掲載ページ')+(c.original?'　'+link(c.original,'公式原本PDF'):'')+'</p></section>';
+ if(caseView==='line')body='<div class="casechat">'+a.map(x=>'<div class="chatitem role-'+x.role+(x.role==='official'?' right':'')+(['chair','procedure','result'].includes(x.role)?' center':'')+'">'+meta(x)+'<div class="chatlabel">'+E(x.label)+' '+tag(x)+'</div><div class="bubble">'+E(x.text)+'</div>'+src(x)+'</div>').join('')+'</div>';
+ else if(caseView==='cards')body='<div class="recordcards">'+a.map(x=>'<article class="recordcard role-'+x.role+'">'+tag(x)+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
+ else if(caseView==='editorial')body='<div class="editorialview">'+a.map(x=>'<section>'+meta(x)+h(x)+p(x)+src(x)+'</section>').join('')+'</div>';
+ else if(caseView==='chat')body='<div class="dialogview">'+a.map(x=>'<article class="dialogrecord role-'+x.role+'"><div>'+tag(x)+h(x)+meta(x)+'</div><div>'+p(x)+src(x)+'</div></article>').join('')+'</div>';
+ else if(caseView==='compact')body='<div class="compactview">'+a.map(x=>'<article>'+meta(x)+' <strong>'+E(x.label)+'</strong> '+tag(x)+' '+E(x.text)+' '+src(x)+'</article>').join('')+'</div>';
+ else if(caseView==='timeline')body='<ol class="casetime">'+a.map(x=>'<li>'+meta(x)+h(x)+p(x)+src(x)+'</li>').join('')+'</ol>';
+ else if(caseView==='minutes')body='<div class="caseminutes">'+a.map(x=>'<article>'+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
+ else body='<div class="tablewrap"><table><thead><tr><th>日付</th><th>記録種別</th><th>内容</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+E(x.date||'未確認')+'</td><td>'+E(x.label)+'</td><td>'+E(x.text)+' '+src(x)+'</td></tr>').join('')+'</tbody></table></div>';
+ const speechCount=all.filter(x=>['member','official','chair','unknown'].includes(x.role)).length;
+ const stances=Array.isArray(c.stances)?c.stances:[];
+ const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||'会派未確認')+'　'+E(x.position||'態度未確認')+'</h3>'+p({text:x.text||''})+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">会派別の態度表明は未収録です。議決結果から個別会派の立場を推測しません。</p>';
+ return '<section class="casehistory" style="--history-font:'+caseFont+'px"><h2>案件の経過・審査記録</h2>'+buttons+filters+notice(speechCount?'収録された発言記録と公式一覧情報を表示。自動分類は誤判定の可能性があります。':'現在は公式一覧の記載事項のみ。発言記録ではありません。未取得の議事録・本文・審査経過は補作しません。')+'<details class="stancebox"><summary>会派別の態度表明</summary>'+stanceHtml+'</details><div class="historyrecords">'+(a.length?body:notice('表示条件に該当する記録がありません。'))+'</div><p>'+link(c.source,'公式掲載ページ')+(c.original?'　'+link(c.original,'公式原本PDF'):'')+'</p></section>';
 }
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.historyrole){if(t.checked)hiddenRoles.delete(t.dataset.historyrole);else hiddenRoles.add(t.dataset.historyrole);render()}if(t.id==='historyFont'){caseFont=Number(t.value);try{localStorage.setItem('seiganCaseFont',String(caseFont))}catch{}render()}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-printcase]'))window.print()});
 function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id),tabs=['基本情報','表示切替','本文・原本','審査経過','議事録','動画','類似案件','出典'];let body='';if(detailTab==='表示切替')body=historyView(c);else if(detailTab==='基本情報')body='<table>'+[['議会',c.org+'議会'],['番号',c.number||'番号なし'],['年',c.year],['文書種別',c.kind],['受理・付託日（原文）',c.date],['議決日（原文）',c.decision],['委員会',c.committee],['審査結果',c.result]].map(([k,v])=>'<tr><th>'+E(k)+'</th><td>'+E(v||'未確認')+'</td></tr>').join('')+'</table>';else if(detailTab==='本文・原本')body='<p>'+link(c.original,'公式原本PDFを開く')+'</p>'+notice('OCR本文はまだ未整備です。PDFは公式サイトのリンクで確認してください。');else if(detailTab==='審査経過')body=c.events.length?c.events.map(t=>'<p class="detailtext">'+E(t)+'</p>').join(''):notice('詳細な審査経過は未取得です。');else if(detailTab==='出典')body='<p>'+link(c.source,'公式掲載ページ')+'</p>';else body=notice(detailTab+'の連携は未整備です。');main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+c.number)+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1><div class="row"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div><div class="tabs">'+tabs.map(t=>'<button class="'+(t===detailTab?'active':'')+'" data-tab="'+E(t)+'">'+E(t)+'</button>').join('')+'</div>'+body+'</section>';document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+c.number+' '+c.title+'\n'+c.source+'\n'+location.href;try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
 function stats(){main.innerHTML=header('統計・比較','取得済み一覧の集計。総受理件数とは異なります。')+metrics()+panel('年度別登録件数',[2022,2023,2024,2025,2026].map(y=>'<h3>'+y+'年</h3>'+['千代田区','大田区'].map(o=>{const n=C.filter(c=>c.year===y&&c.org===o).length;return '<div class="row" style="margin:8px 0"><span style="width:70px">'+o+'</span><div class="bar"><i style="width:'+n/80*100+'%"></i></div><a href="#search?org='+encodeURIComponent(o)+'&year='+y+'">'+n+'件</a></div>'}).join('')).join(''))+notice('類似案件の自動判定は未整備です。')}
 function coverage(){main.innerHTML=header('収集状況','組織登録数と案件取得済み組織数を分離して表示')+metrics()+panel('地域別登録・案件取得状況',prefs.map(p=>{const a=O.filter(o=>o.pref===p);if(!a.length)return '';return '<div class="entry"><a href="#orgs?pref='+encodeURIComponent(p)+'">'+p+'</a><p>組織登録 '+a.length+'　／　案件取得済み '+a.filter(o=>o.cases>0).length+'</p></div>'}).join(''))+panel('取得対象年','<p>大田区：2022～2026年の公式審査結果一覧<br>千代田区：2022～2026年の公式請願・陳情・要望書一覧</p>')+notice('全国の総受理件数・網羅率は未確定です。')}
