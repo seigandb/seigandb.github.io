@@ -262,7 +262,14 @@ function storedZip(files){
 }
 function caseWord(c){
  const xml=s=>E(String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,''));
- const paragraph=(text,bold=false)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+
+ const size=Math.min(36,Math.max(18,Math.round((Number(caseFont)||16)*1.5)));
+ const paragraph=(text,bold=false,style={})=>'<w:p><w:pPr><w:spacing w:after="'+(style.tight?30:120)+'"/>'+
+ (style.indent?'<w:ind w:left="'+style.indent+'"/>':'')+
+ (bold?'<w:keepNext/>':'')+'</w:pPr><w:r><w:rPr>'+
+ (bold?'<w:b/>':'')+
+ (style.color?'<w:color w:val="'+style.color+'"/>':'')+
+ (style.serif?'<w:rFonts w:ascii="Georgia" w:eastAsia="Yu Mincho"/>':'')+
+ '<w:sz w:val="'+(style.size||size)+'"/><w:szCs w:val="'+(style.size||size)+'"/></w:rPr>'+
  String(text??'').split(/\r?\n/).map(x=>'<w:t xml:space="preserve">'+xml(x)+'</w:t>').join('<w:br/>')+'</w:r></w:p>';
  const rows=[paragraph(c.title,true),paragraph([c.org,c.year,numberLabel(c)].join(' / '))];
  const docs=availableBodies(c);
@@ -303,7 +310,21 @@ function caseWord(c){
   if(caseView==='cards')rows.push(table(tr(cells(head(item)+content(item),paint(item),9800))),paragraph(''));
   else if(caseView==='chat')rows.push(table(tr(cells(head(item),paint(item),2600),cells(content(item),'',7200))));
   else if(caseView==='compact')rows.push(paragraph([item.date,item.label,item.text,item.source].filter(Boolean).join(' / ')));
-  else rows.push(head(item),content(item));
+  else if(caseView==='timeline'){
+   rows.push(paragraph(item.date||'\u65e5\u4ed8\u672a\u78ba\u8a8d',true,{color:'245D88',tight:true}),
+    paragraph([item.session,item.label].filter(Boolean).join(' / '),true,{indent:340}),
+    paragraph(item.text,false,{indent:340}));
+   if(item.source)rows.push(paragraph(item.source,false,{indent:340,tight:true}));
+  }else if(caseView==='editorial'){
+   rows.push(paragraph(item.label,true,{serif:true,size:size+4,color:'223A53'}),
+    paragraph([item.date,item.session,item.party].filter(Boolean).join(' / '),false,{serif:true,tight:true,color:'526477'}),
+    paragraph(item.text,false,{serif:true}));
+   if(item.source)rows.push(paragraph(item.source,false,{tight:true}));
+  }else{
+   rows.push(paragraph([item.date,item.session].filter(Boolean).join(' / '),false,{tight:true,color:'526477'}),
+    paragraph(item.label,true,{tight:true}),paragraph(item.text,false,{indent:280}));
+   if(item.source)rows.push(paragraph(item.source,false,{indent:280,tight:true}));
+  }
  }
  rows.push(paragraph(new URL(caseURL(c),location.href).href));
  const files={
