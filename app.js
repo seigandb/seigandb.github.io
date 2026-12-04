@@ -202,7 +202,100 @@ function caseStances(c){
  const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||'会派未確認')+'　'+E(x.position||'態度未確認')+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">会派別の態度表明は未収録です。議決結果から個別会派の立場を推測しません。</p>';
  return '<section class="stancebox"><h2>各会派の態度表明・発言</h2>'+stanceHtml+'</section>';
 }
-function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id);const body=embeddedBody(c)+caseStances(c)+historyView(c)+'<details><summary>公式PDF・関連資料</summary>'+pdfMarkup(c)+'</details>';main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+numberLabel(c))+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1><div class="row"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div>'+body+'</section>';document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+numberLabel(c)+' '+c.title+'\n'+c.source+'\n'+location.href;try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
+function caseActions(c){
+ const url=new URL(caseURL(c),location.href).href;
+ const share=[
+  ['X','https://twitter.com/intent/tweet?'+new URLSearchParams({url,text:c.title})],
+  ['Facebook','https://www.facebook.com/sharer/sharer.php?'+new URLSearchParams({u:url})],
+  ['LINE','https://social-plugins.line.me/lineit/share?'+new URLSearchParams({url})]
+ ];
+ return '<div class="row no-print">'+share.map(([name,target])=>link(target,name+' \u3067\u5171\u6709')).join('')+
+ '<button type="button" id="caseWord">Word\uff08.docx\uff09</button><button type="button" id="casePdf">PDF\u51fa\u529b</button></div>';
+}
+function printCase(c){
+ const detail=document.querySelector('#caseExportContent');
+ const page=detail.cloneNode(true);
+ page.querySelectorAll('.no-print,button,select,iframe').forEach(node=>node.remove());
+ page.querySelectorAll('details').forEach(node=>node.open=true);
+ const frame=document.createElement('iframe');
+ frame.title='PDF\u51fa\u529b';
+ frame.style.cssText='position:fixed;width:1px;height:1px;left:-100px;border:0';
+ const url=new URL(caseURL(c),location.href).href;
+ frame.addEventListener('load',()=>{
+  const view=frame.contentWindow;
+  view.addEventListener('afterprint',()=>frame.remove(),{once:true});
+  view.focus();
+  view.print();
+ },{once:true});
+ frame.srcdoc='<!doctype html><html lang="ja"><meta charset="utf-8"><title>'+E(c.title)+'</title>'+
+ '<style>@page{size:A4;margin:16mm}body{color:#17212d;font:11pt/1.55 sans-serif;overflow-wrap:anywhere}h1{font-size:19pt}h2{font-size:15pt}h3{font-size:12pt}h1,h2,h3{break-after:avoid}p,.bubble{white-space:pre-wrap}article,.chatitem{margin:8px 0;padding:6px 8px;border-left:2px solid #a4b7c8}a{color:#174c79}table{border-collapse:collapse;width:100%}th,td{padding:5px;border:1px solid #bbc4cc}</style>'+
+ '<body>'+page.innerHTML+'<p><a href="'+E(url)+'">\u6848\u4ef6\u30da\u30fc\u30b8</a></p></body></html>';
+ document.body.append(frame);
+}
+function storedZip(files){
+ const utf8=new TextEncoder();
+ const chunks=[],directory=[];
+ let offset=0,centralSize=0;
+ const buffer=n=>{const a=new Uint8Array(n);return [a,new DataView(a.buffer)]};
+ for(const [path,contents] of Object.entries(files)){
+  const name=utf8.encode(path),data=utf8.encode(contents);
+  let crc=-1;
+  for(const byte of data){
+   crc^=byte;
+   for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  crc=(crc^-1)>>>0;
+  const [local,l]=buffer(30),[entry,e]=buffer(46);
+  l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(12,33,true);
+  l.setUint32(14,crc,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,name.length,true);
+  e.setUint32(0,0x02014b50,true);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(14,33,true);
+  e.setUint32(16,crc,true);e.setUint32(20,data.length,true);e.setUint32(24,data.length,true);
+  e.setUint16(28,name.length,true);e.setUint32(42,offset,true);
+  directory.push(entry,name);centralSize+=entry.length+name.length;
+  chunks.push(local,name,data);offset+=local.length+name.length+data.length;
+ }
+ const [end,v]=buffer(22),count=Object.keys(files).length;
+ v.setUint32(0,0x06054b50,true);v.setUint16(8,count,true);v.setUint16(10,count,true);
+ v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
+ return new Blob([...chunks,...directory,end],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+function caseWord(c){
+ const xml=s=>E(String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,''));
+ const paragraph=(text,bold=false)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+
+ String(text??'').split(/\r?\n/).map(x=>'<w:t xml:space="preserve">'+xml(x)+'</w:t>').join('<w:br/>')+'</w:r></w:p>';
+ const rows=[paragraph(c.title,true),paragraph([c.org,c.year,numberLabel(c)].join(' / '))];
+ const docs=availableBodies(c);
+ if(docs.length){
+  rows.push(paragraph('\u516c\u5f0f\u672c\u6587PDF',true));
+  for(const doc of docs)rows.push(paragraph(pdfAt(doc)));
+ }
+ rows.push(paragraph('\u5404\u4f1a\u6d3e\u306e\u614b\u5ea6\u8868\u660e\u30fb\u767a\u8a00',true));
+ if(!c.stances?.length)rows.push(paragraph('\u4f1a\u6d3e\u5225\u306e\u614b\u5ea6\u8868\u660e\u306f\u672a\u53ce\u9332\u3067\u3059\u3002'));
+ for(const s of c.stances||[]){
+  rows.push(paragraph([s.party,s.position].filter(Boolean).join(' / '),true));
+  if(s.text)rows.push(paragraph(s.text));
+  if(s.source)rows.push(paragraph(s.source));
+ }
+ rows.push(paragraph('\u8b70\u4e8b\u9332\uff08\u53ce\u9332\u7bc4\u56f2\uff09',true));
+ if(c.sessions?.some(s=>s.boundary==='partial'))rows.push(paragraph('\u5be9\u67fb\u8a18\u9332\u306e\u629c\u7c8b\u3092\u542b\u307f\u307e\u3059\u3002'));
+ for(const item of caseHistory(c)){
+  rows.push(paragraph([item.date,item.session,item.label].filter(Boolean).join(' / '),true),paragraph(item.text));
+  if(item.source)rows.push(paragraph(item.source));
+ }
+ rows.push(paragraph(new URL(caseURL(c),location.href).href));
+ const files={
+  '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  'word/document.xml':'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+rows.join('')+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="907" w:right="907" w:bottom="907" w:left="907"/></w:sectPr></w:body></w:document>'
+ };
+ const objectUrl=URL.createObjectURL(storedZip(files));
+ const a=document.createElement('a');
+ a.href=objectUrl;
+ a.download=(''+c.org+'_'+c.year+'_'+numberLabel(c)+'_'+c.title).replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').slice(0,100)+'.docx';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+}
+function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id);const body=embeddedBody(c)+caseStances(c)+historyView(c)+'<details><summary>公式PDF・関連資料</summary>'+pdfMarkup(c)+'</details>';main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section id="caseExportContent" class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+numberLabel(c))+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1><div class="row no-print"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div>'+caseActions(c)+body+'</section>';document.querySelector('#caseWord').onclick=()=>caseWord(c);document.querySelector('#casePdf').onclick=()=>printCase(c);document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+numberLabel(c)+' '+c.title+'\n'+c.source+'\n'+location.href;try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
 function stats(){main.innerHTML=header('統計・比較','取得済み一覧の集計。総受理件数とは異なります。')+metrics()+panel('年度別登録件数',[2022,2023,2024,2025,2026].map(y=>'<h3>'+y+'年</h3>'+unique(C.map(c=>c.org)).sort().map(o=>{const n=C.filter(c=>c.year===y&&c.org===o).length;return '<div class="row" style="margin:8px 0"><span style="width:70px">'+o+'</span><div class="bar"><i style="width:'+n/80*100+'%"></i></div><a href="#search?org='+encodeURIComponent(o)+'&year='+y+'">'+n+'件</a></div>'}).join('')).join(''))+notice('類似案件の自動判定は未整備です。')}
 function coverage(){const counts=regionCounts();main.innerHTML=header('収集状況','組織登録数と案件取得済み組織数を分離して表示')+metrics()+panel('地域別登録・案件取得状況',prefs.map(p=>{const a=O.filter(o=>o.pref===p);if(!a.length)return '';const n=a.filter(o=>(counts.get(String(o.id))?.count||0)>0).length;return '<div class="entry"><a href="'+E(regionURL(p))+'">'+E(p)+'</a><p><a href="'+E(regionURL(p,'all'))+'">組織登録 '+a.length+'</a>　／　<a href="'+E(regionURL(p,'acquired'))+'">案件取得済み '+n+'</a>　／　<a href="'+E(regionURL(p,'missing'))+'">案件未取得 '+(a.length-n)+'</a></p></div>'}).join(''))+panel('取得対象年','<p>'+unique(C.map(c=>c.org)).map(o=>E(o)+'：'+unique(C.filter(c=>c.org===o).map(c=>String(c.year))).sort().join('・')+'年').join('<br>')+'</p>')+notice('全国の総受理件数・網羅率は未確定です。')}
 
