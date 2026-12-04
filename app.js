@@ -52,14 +52,14 @@ async function prepareCoverage(){
  if(Object.keys(data).length===C.length&&C.every(c=>Object.hasOwn(data,c.id)&&['minutes','history','basic'].includes(data[c.id].level)&&Number.isInteger(data[c.id].speeches)&&Number.isInteger(data[c.id].sessions))){for(const c of C)coverageRows.set(c.id,data[c.id]);coverageReady=true;return}
  }
  await Promise.all(index.shards.map(async sh=>{const data=await loader.file(sh.path);for(const c of data.cases){const events=Array.isArray(c.events)&&c.events.some(t=>typeof t==='string'&&t.trim());coverageRows.set(c.id,{level:events?'history':'basic',speeches:0,sessions:0,events})}}));
- await Promise.all(Object.entries(loader.lookup).filter(([id,v])=>v.detail).map(async ([id,v])=>{const d=await loader.file(v.detail);if(d.case_id!==id)throw Error('detail identity mismatch');const sessions=(d.fields.sessions||[]).map(x=>(x.speeches||[]).filter(t=>typeof t.text==='string'&&t.text.trim())).filter(x=>x.length);const n=sessions.reduce((a,x)=>a+x.length,0);const old=recordInfo({id});coverageRows.set(id,{level:n?'minutes':old.level,speeches:n,sessions:sessions.length,events:old.events})}));
+ await Promise.all(Object.entries(loader.lookup).filter(([id,v])=>v.detail).map(async ([id,v])=>{const d=await loader.file(v.detail);if(d.case_id!==id)throw Error('detail identity mismatch');const sessions=(d.fields.sessions||[]).map(x=>(x.speeches||[]).filter(t=>typeof t.text==='string'&&t.text.trim())).filter(x=>x.length);const n=sessions.reduce((a,x)=>a+x.length,0);const old=recordInfo({id});coverageRows.set(id,{level:n?'minutes':old.level,speeches:n,sessions:sessions.length,events:old.events,draft:(d.fields.sessions||[]).some(x=>x.edition==='draft'),joint:(d.fields.sessions||[]).some(x=>x.joint===true)})}));
  coverageReady=true;
  })();try{await coveragePromise}finally{coveragePromise=null}
 }
 const coverageLabel={minutes:'議事録あり',history:'審査経過あり',basic:'基本情報のみ',unknown:'収録状況未確認'};
 const coverageRank={minutes:3,history:2,basic:1,unknown:0};
 const statusText=c=>{const i=recordInfo(c);return i.level==='minutes'?i.speeches+'発言・収録審査 '+i.sessions+'回':i.level==='history'?'審査経過を収録・発言未収録':i.level==='basic'?'発言記録は未収録':'収録状況の確認が必要'};
-const statusBadge=c=>'<span class="record-availability '+recordInfo(c).level+'">'+coverageLabel[recordInfo(c).level]+'</span>';
+const statusBadge=c=>'<span class="record-availability '+recordInfo(c).level+'">'+E(recordInfo(c).draft?'議事録あり（未定稿を含む）':coverageLabel[recordInfo(c).level])+'</span>'+(recordInfo(c).joint?'<span class="record-availability history">共同審査</span>':'');
 
 function minutesQuickLinks(){
  const p=params(),mine=browseMode==='mine',isSearch=route()==='search';
@@ -160,6 +160,11 @@ function caseHistory(c){
  for(const t of (c.events||[]))if(typeof t==='string'&&t)a.push({label:'審査経過（公式記載）',date:'',text:t,role:'procedure'});
  for(const session of (Array.isArray(c.sessions)?c.sessions:[])){
   if(!session||!Array.isArray(session.speeches))continue;
+  if(session.edition==='draft'||session.joint===true){
+   const related=(session.joint_case_ids||[]).map(id=>C.find(x=>x.id===id)).filter(Boolean);
+   const description=[session.edition==='draft'?'公式掲載の未定稿・審査部分抜粋です。確定版と異なる場合があります。':'',session.joint===true?'共同審査：'+related.map(x=>numberLabel(x)).join('、')+'。以下は対象案件に共通する記録で、各発言がこの案件だけに向けられたとは限りません。':''].filter(Boolean).join('\n');
+   a.push({label:'議事録の収録範囲・版情報',date:session.date||'',text:description,role:'document',source:session.source||'',session:session.committee||''});
+  }
   for(const sp of session.speeches){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
    const role=['member','official','chair'].includes(sp.role)?sp.role:'unknown';
    a.push({label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''});
