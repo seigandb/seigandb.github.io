@@ -228,7 +228,8 @@ function printCase(c){
   view.print();
  },{once:true});
  frame.srcdoc='<!doctype html><html lang="ja"><meta charset="utf-8"><title>'+E(c.title)+'</title>'+
- '<style>@page{size:A4;margin:16mm}body{color:#17212d;font:11pt/1.55 sans-serif;overflow-wrap:anywhere}h1{font-size:19pt}h2{font-size:15pt}h3{font-size:12pt}h1,h2,h3{break-after:avoid}p,.bubble{white-space:pre-wrap}article,.chatitem{margin:8px 0;padding:6px 8px;border-left:2px solid #a4b7c8}a{color:#174c79}table{border-collapse:collapse;width:100%}th,td{padding:5px;border:1px solid #bbc4cc}</style>'+
+ '<link rel="stylesheet" href="'+E(new URL('style.css',location.href).href)+'">'+
+ '<style>@page{size:A4;margin:14mm}body{display:block!important;max-width:none;margin:0;color:#17212d}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.casehistory .casechat{background:#e8f0f7!important}.casehistory .casechat .right .bubble{background:#d9f6c8!important}.historyrecords{overflow:visible!important}h1,h2,h3{break-after:avoid}p,.bubble{overflow-wrap:anywhere}</style>'+
  '<body>'+page.innerHTML+'<p><a href="'+E(url)+'">\u6848\u4ef6\u30da\u30fc\u30b8</a></p></body></html>';
  document.body.append(frame);
 }
@@ -278,9 +279,31 @@ function caseWord(c){
  }
  rows.push(paragraph('\u8b70\u4e8b\u9332\uff08\u53ce\u9332\u7bc4\u56f2\uff09',true));
  if(c.sessions?.some(s=>s.boundary==='partial'))rows.push(paragraph('\u5be9\u67fb\u8a18\u9332\u306e\u629c\u7c8b\u3092\u542b\u307f\u307e\u3059\u3002'));
- for(const item of caseHistory(c)){
-  rows.push(paragraph([item.date,item.session,item.label].filter(Boolean).join(' / '),true),paragraph(item.text));
-  if(item.source)rows.push(paragraph(item.source));
+ const records=caseHistory(c).filter(item=>!hiddenRoles.has(item.role));
+ const cells=(text,fill,width)=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+
+ (fill?'<w:shd w:val="clear" w:fill="'+fill+'"/>':'')+'</w:tcPr>'+text+'</w:tc>';
+ const table=(body,width=9800)=>'<w:tbl><w:tblPr><w:tblW w:w="'+width+'" w:type="dxa"/>'+
+ '<w:tblCellMar><w:top w:w="115" w:type="dxa"/><w:left w:w="145" w:type="dxa"/><w:bottom w:w="115" w:type="dxa"/><w:right w:w="145" w:type="dxa"/></w:tblCellMar></w:tblPr>'+body+'</w:tbl>';
+ const tr=(...parts)=>'<w:tr>'+parts.join('')+'</w:tr>';
+ const head=item=>paragraph([item.date,item.session,item.party,item.label].filter(Boolean).join(' / '),true);
+ const content=item=>paragraph(item.text)+(item.source?paragraph(item.source):'');
+ const paint=item=>item.role==='official'?'DAF3CE':item.role==='member'?'DDEDFC':'EDF0F4';
+ if(caseView==='line'){
+  for(const item of records){
+   const message=cells(head(item)+content(item),paint(item),7000);
+   const space=cells(paragraph(''),'',2800);
+   const center=['chair','procedure','result'].includes(item.role);
+   rows.push(table(center?tr(cells(head(item)+content(item),'EDF0F4',9800)):
+    item.role==='official'?tr(space,message):tr(message,space)),paragraph(''));
+  }
+ }else if(caseView==='table'){
+  rows.push(table(tr(cells(paragraph('\u65e5\u4ed8',true),'DDEDFC',1800),cells(paragraph('\u767a\u8a00\u8005',true),'DDEDFC',2400),cells(paragraph('\u5185\u5bb9',true),'DDEDFC',5600))+
+   records.map(item=>tr(cells(paragraph(item.date),'',1800),cells(paragraph(item.label),'',2400),cells(content(item),'',5600))).join('')));
+ }else for(const item of records){
+  if(caseView==='cards')rows.push(table(tr(cells(head(item)+content(item),paint(item),9800))),paragraph(''));
+  else if(caseView==='chat')rows.push(table(tr(cells(head(item),paint(item),2600),cells(content(item),'',7200))));
+  else if(caseView==='compact')rows.push(paragraph([item.date,item.label,item.text,item.source].filter(Boolean).join(' / ')));
+  else rows.push(head(item),content(item));
  }
  rows.push(paragraph(new URL(caseURL(c),location.href).href));
  const files={
