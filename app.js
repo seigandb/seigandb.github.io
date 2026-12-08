@@ -235,9 +235,10 @@ function collectedStances(c){
    invited='';
    if(speech.role==='official' || /(?:課長|部長|局長|次長|参事|室長)$/.test(speaker))continue;
    const explicit=first.slice(0,500).match(/(?:^|[。、「\s])(?:本日)?(?:結論を出す(?:で|、|。)?\s*)?(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:で|を|とすることを)(?:お願い|主張|求め)/);
+   const direct=active && first.split('。',1)[0].match(/(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:を(?:主張|求め|させていただき)|と(?:いたし|させていただき))/);
    const support=active && /(?:項目|本件|本陳情|会派)[^。]{0,45}賛意を表/.test(first.slice(0,180));
-   if((!explicit && !support) || (!active && !named))continue;
-   rows.push({party,position:joint?'':(explicit?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
+   if((!explicit && !direct && !support) || (!active && !named))continue;
+   rows.push({party,position:joint?'':(explicit?.[1]||direct?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
   }
  }
  return rows;
