@@ -212,9 +212,39 @@ function historyView(c){
 }
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.historyrole){if(t.checked)hiddenRoles.delete(t.dataset.historyrole);else hiddenRoles.add(t.dataset.historyrole);render()}if(t.id==='historyFont'){caseFont=Number(t.value);try{localStorage.setItem('seiganCaseFont',String(caseFont))}catch{}render()}});
 document.addEventListener('click',e=>{if(e.target.closest('[data-printcase]'))window.print()});
+function collectedStances(c){
+ const rows=[];
+ for(const session of c.sessions||[]){
+  let active=false, invited='';
+  const joint=(session.joint_cases?.length||0)>1 || (session.joint_case_ids?.length||0)>1 || session.joint;
+  for(const speech of session.speeches||[]){
+   const text=speech.text||'', speaker=speech.speaker||'';
+   const chair=(speech.role==='chair' || /委員長$/.test(speaker)) && !/副委員長/.test(speaker);
+   const opens=/(?:取扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を)/.test(text);
+   const closes=/(?:採決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定))/.test(text);
+   if(chair && closes) { active=false; invited=''; }
+   if(chair && opens && !/(?:次回|次の委員会)/.test(text)){active=true;invited='';}
+   if(chair){
+    const m=text.match(/(?:それでは|まず|次に|続いて|では)[、\s]*(.{2,45}?(?:会|党|団))からお願い(?:いた)?します。?\s*$/s);
+    if(active && m && !/[\n。]/.test(m[1]))invited=m[1];
+    continue;
+   }
+   const first=text.replace(/^[○◯◆◎]\s*[^\n　]+[　\s]+(?:副)?委員[　\s]*/, '');
+   const named=first.match(/^([^。\n、]{2,42}(?:党|会|連合|議団))(?:としては|は)[、,]/)?.[1];
+   const party=speech.party||invited||named;
+   invited='';
+   if(speech.role==='official' || /(?:課長|部長|局長|次長|参事|室長)$/.test(speaker))continue;
+   const explicit=first.slice(0,500).match(/(?:^|[。、「\s])(?:本日)?(?:結論を出す(?:で|、|。)?\s*)?(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:で|を|とすることを)(?:お願い|主張|求め)/);
+   if(!explicit || (!active && !named))continue;
+   rows.push({party,position:joint?'':explicit[1],speaker,date:session.date,text,source:speech.source||session.source,joint});
+  }
+ }
+ return rows;
+}
 function caseStances(c){
- const stances=Array.isArray(c.stances)?c.stances:[];
- const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||'会派未確認')+'　'+E(x.position||'態度未確認')+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">会派別の態度表明は未収録です。議決結果から個別会派の立場を推測しません。</p>';
+ const registered=Array.isArray(c.stances)?c.stances:[];
+ const stances=registered.length?registered:collectedStances(c);
+ const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。</p>';
  return '<section class="stancebox"><h2>各会派の態度表明・発言</h2>'+stanceHtml+'</section>';
 }
 function caseActions(c){
