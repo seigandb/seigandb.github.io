@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>品川区・大田区の発言者検索 | SEIGAN DB</title><link rel="stylesheet" href="style.css">
+<script src="sha256.js"></script><script src="sharded_loader.js"></script></head>
+<body><header><a class="brand" href="./#search">SEIGAN DB ・ 全国検索へ戻る</a></header>
+<main class="panel" style="max-width:860px;margin:1rem auto;padding:1rem">
+<h1>品川区・大田区の発言者検索</h1>
+<p>公開済みの請願・陳情の議事録から、発言者名や役職で検索できます。</p>
+<form class="searchline"><label for="council">議会</label><select id="council" name="council"><option>品川区</option><option>大田区</option></select><label for="speaker">議員名・理事者名・役職</label>
+<input id="speaker" name="speaker" required placeholder="例：筒井、鈴木〔ひ〕、副委員長">
+<button class="primary">検索</button></form><section id="results" aria-live="polite"></section>
+</main><script>
+const form = document.querySelector('form');
+const result = document.querySelector('#results');
+const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s/g, '');
+const indexes = new Map();
+const nameKey = value => normalize(value).replace(/[〔〕【】「」『』［］\[\]()]/g, '');
+function add(rows, detail, record) {
+  for (const meeting of detail.fields.sessions || []) {
+    for (const speech of meeting.speeches || []) {
+      if (!speech.text?.trim() || !speech.speaker?.trim()) continue;
+      const terms = [speech.speaker, speech.speaker_name, speech.position, speech.title, speech.role_raw];
+      if (speech.role === 'official' || /部長|課長|局長|次長|担当官|室長|理事者/.test(terms.join(' '))) terms.push('理事者');
+      if (speech.role === 'member' || /委員$|議員$|委員長$/.test(normalize(speech.speaker))) terms.push('議員');
+      if (speech.role === 'chair' && !speech.speaker.includes('副委員長')) terms.push('委員長');
+      const key = JSON.stringify([meeting.meeting_id || meeting.source, meeting.date, speech.sequence, speech.speaker, speech.text]);
+      if (!rows.has(key)) rows.set(key, {
+        viceChair: normalize(speech.speaker).includes('副委員長'),
+        terms: terms.map(nameKey).join(' '), speech, meeting, cases: new Map()
+      });
+      rows.get(key).cases.set(record.id, record);
+    }
+  }
+}
+async function loadIndex(org) {
+  const loader = new ShardedCatalogue();
+  const data = await loader.init();
+  const cases = data.cases.filter(c => c.org === org && loader.lookup[c.id].detail);
+  const rows = new Map();
+  for (let i = 0; i < cases.length; i += 6) {
+    await Promise.all(cases.slice(i, i + 6).map(async c => {
+      const detail = await loader.file(loader.lookup[c.id].detail);
+      if (detail.case_id !== c.id) throw Error('案件IDの不一致');
+      add(rows, detail, c);
+    }));
+  }
+  return [...rows.values()].sort((a, b) => String(b.meeting.date || '').localeCompare(String(a.meeting.date || '')));
+}
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const query = nameKey(form.elements.speaker.value);
+  if (!query) { result.textContent = '名前または役職を入力してください。'; return; }
+  result.textContent = '検索中…';
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const org = form.elements.council.value;
+    if (!indexes.has(org)) indexes.set(org, await loadIndex(org));
+    const matches = indexes.get(org).filter(row =>
+      row.terms.includes(query) && !(query === '委員長' && row.viceChair)
+    );
+    result.textContent = matches.length + '発言';
+    const list = document.createElement('div');
+    const more = document.createElement('button');
+    more.textContent = 'さらに50発言表示';
+    let offset = 0;
+    function append() {
+      for (const {speech, meeting, cases} of matches.slice(offset, offset + 50)) {
+        const box = document.createElement('article');
+        box.className = 'panel';
+        const heading = document.createElement('h2');
+        heading.textContent = speech.speaker;
+        const meta = document.createElement('p');
+        meta.textContent = [meeting.date, meeting.committee].filter(Boolean).join(' ｜ ');
+        const body = document.createElement('p');
+        body.textContent = speech.text;
+        body.style.whiteSpace = 'pre-wrap';
+        box.append(heading, meta, body);
+        for (const item of cases.values()) {
+          const p = document.createElement('p');
+          const link = document.createElement('a');
+          link.href = './#case?id=' + encodeURIComponent(item.id);
+          link.textContent = item.title;
+          p.append(link);
+          box.append(p);
+        }
+        list.append(box);
+      }
+      offset += 50;
+      more.hidden = offset >= matches.length;
+    }
+    more.addEventListener('click', append);
+    result.append(list, more);
+    append();
+  } catch {
+    result.textContent = '議事録データを取得できませんでした。再検索してください。';
+  } finally {
+    button.disabled = false;
+  }
+});
+</script></body></html>
