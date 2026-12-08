@@ -86,4 +86,9 @@ form.addEventListener('submit', async event => {
     status.textContent = '議事録を取得できませんでした。再検索してください。';
   } finally { button.disabled = false; }
 });
+const initialQuery = new URLSearchParams(location.search).get('q');
+if (initialQuery?.trim()) {
+  form.elements.speaker.value = initialQuery;
+  form.requestSubmit();
+}
 </script></body></html>
