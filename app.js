@@ -220,7 +220,7 @@ function collectedStances(c){
   for(const speech of session.speeches||[]){
    const text=speech.text||'', speaker=speech.speaker||'';
    const chairLabel=speech.role==='chair' || /委員長$/.test(speaker);
-   const opens=/(?:取扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を|各会派.{0,25}取扱い.{0,24}(?:お願い|伺)|意見を求めます)/.test(text);
+   const opens=/(?:取(?:り)?扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を|各会派.{0,25}取扱い.{0,24}(?:お願い|伺)|意見を求めます)/.test(text);
    const closes=/(?:採決を行|表決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定))/.test(text);
    const chair=chairLabel && (!/副委員長/.test(speaker) || opens || closes);
    if(chair && closes) { active=false; invited=''; }
@@ -228,18 +228,24 @@ function collectedStances(c){
    if(chair){
     const m=text.match(/(?:それでは|まず|次に|続いて|では)[、\s]*(.{2,45}?(?:会|党|団))からお願い(?:いた)?します。?\s*$/s);
     if(active && m && !/[\n。]/.test(m[1]))invited=m[1];
+    if(active && !invited){
+     const short=text.trim().match(/(?:^|[。\n])\s*(?:(?:それでは|まず|続いて|次に)[、\s]*)?(自民(?:・無所属)?|公明|共産|維新|立憲)からお願い(?:いた)?します。?$/);
+     if(short)invited=short[1];
+    }
     continue;
    }
    const first=text.replace(/^[○◯◆◎]\s*[^\n　]+[　\s]+(?:副)?委員[　\s]*/, '');
    const named=first.match(/^([^。\n、]{2,42}(?:党|会|連合|議団))(?:としては|は)[、,]/)?.[1];
-   const party=speech.party||invited||named;
+   const party=speech.party||named||invited;
    invited='';
    if(speech.role==='official' || /(?:課長|部長|局長|次長|参事|室長)$/.test(speaker))continue;
    const explicit=first.slice(0,500).match(/(?:^|[。、「\s])(?:本日)?(?:結論を出す(?:で|、|。)?\s*)?(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:で|を|とすることを)(?:お願い|主張|求め)/);
    const direct=active && first.split('。',1)[0].match(/(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:を(?:主張|求め|させていただき)|と(?:いたし|させていただき))/);
    const support=active && /(?:項目|本件|本陳情|会派)[^。]{0,45}賛意を表/.test(first.slice(0,180));
-   if((!explicit && !direct && !support) || (!active && !named))continue;
-   rows.push({party,position:joint?'':(explicit?.[1]||direct?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
+   const declared=active && /^(?:本日[、\s]*)?(?:結論を出す|決める)(?:という(?:ところ|こと)(?:と|で)|で)?[、。\s]*(不採択|趣旨採択|一部採択|採択)(?:で(?:す|お願い)|とします)/.exec(first);
+   const caucusConclusion=active && /(?:我が会派としては|当会派としては)[、\s]*(不採択|趣旨採択|一部採択|採択)という結論です/.exec(first);
+   if((!explicit && !direct && !declared && !caucusConclusion && !support) || (!active && !named))continue;
+   rows.push({party,position:joint?'':(explicit?.[1]||direct?.[1]||declared?.[1]||caucusConclusion?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
   }
  }
  return rows;
