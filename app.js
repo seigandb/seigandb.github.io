@@ -1,4 +1,26 @@
 'use strict';
+function speechBody(speech) {
+ const original=speech.text;
+ const label=speech.speaker?.trim();
+ if(!label)return original;
+ const escape=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\function speechBody(speech) {
+ const original=speech.text;
+ const label=speech.speaker?.trim();
+ if(!label)return original;
+ const escape=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const name=label.split(/\s+/).map(escape).join('\\s*');
+ const prefix=new RegExp('^\\s*[○〇◎◆◇△●]\\s*'+name+'\\s+');
+ const body=original.replace(prefix,'');
+ return body.trim()?body:original;
+}
+
+'use strict';');
+ const name=label.split(/\s+/).map(escape).join('\\s*');
+ const prefix=new RegExp('^\\s*[○〇◎◆◇△●]\\s*'+name+'\\s+');
+ const body=original.replace(prefix,'');
+ return body.trim()?body:original;
+}
+
 const D=window.SEIGAN_DATA, C=D.cases, O=D.organizations, main=document.querySelector('#main');
 const nav=[['my','★','マイ自治体'],['home','⌂','全国ホーム'],['search','⌕','全国検索'],['orgs','▤','地域・組織'],['topics','◇','政策分野'],['updates','↻','新着・更新'],['schedule','▦','審査予定'],['stats','▥','統計・比較'],['saved','☆','調査リスト'],['coverage','▧','収集状況'],['about','ⓘ','その他']];
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -167,7 +189,7 @@ function caseHistory(c){
   }
   for(const sp of session.speeches){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
    const role=['member','official','chair'].includes(sp.role)?sp.role:'unknown';
-   a.push({label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''});
+   a.push({label:sp.speaker||roleNames[role],date:session.date||'',text:speechBody(sp),role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''});
   }
  }
  if(c.result||c.decision)a.push({label:'審査・議決結果',date:c.decision||'日付未確認',text:c.result||'結果未確認',role:'result'});
