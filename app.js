@@ -220,7 +220,7 @@ function collectedStances(c){
   for(const speech of session.speeches||[]){
    const text=speech.text||'', speaker=speech.speaker||'';
    const chair=(speech.role==='chair' || /委員長$/.test(speaker)) && !/副委員長/.test(speaker);
-   const opens=/(?:取扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を)/.test(text);
+   const opens=/(?:取扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を|意見を求めます)/.test(text);
    const closes=/(?:採決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定))/.test(text);
    if(chair && closes) { active=false; invited=''; }
    if(chair && opens && !/(?:次回|次の委員会)/.test(text)){active=true;invited='';}
@@ -235,8 +235,9 @@ function collectedStances(c){
    invited='';
    if(speech.role==='official' || /(?:課長|部長|局長|次長|参事|室長)$/.test(speaker))continue;
    const explicit=first.slice(0,500).match(/(?:^|[。、「\s])(?:本日)?(?:結論を出す(?:で|、|。)?\s*)?(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:で|を|とすることを)(?:お願い|主張|求め)/);
-   if(!explicit || (!active && !named))continue;
-   rows.push({party,position:joint?'':explicit[1],speaker,date:session.date,text,source:speech.source||session.source,joint});
+   const support=active && /(?:項目|本件|本陳情|会派)[^。]{0,45}賛意を表/.test(first.slice(0,180));
+   if((!explicit && !support) || (!active && !named))continue;
+   rows.push({party,position:joint?'':(explicit?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
   }
  }
  return rows;
