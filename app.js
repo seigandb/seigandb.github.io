@@ -224,7 +224,7 @@ function collectedStances(c){
    const closes=/(?:採決を行|表決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定))/.test(text);
    const chair=chairLabel && (!/副委員長/.test(speaker) || opens || closes);
    if(chair && closes) { active=false; invited=''; }
-   if(chair && opens && !/(?:次回|次の委員会)/.test(text)){active=true;invited='';}
+   if(chair && opens && !/(?:次回|次の委員会|明日|後日)/.test(text)){active=true;invited='';}
    if(chair){
     const m=text.match(/(?:それでは|まず|次に|続いて|では)[、\s]*(.{2,45}?(?:会|党|団))からお願い(?:いた)?します。?\s*$/s);
     if(active && m && !/[\n。]/.test(m[1]))invited=m[1];
@@ -258,7 +258,13 @@ function caseStances(c){
      (!existing.party||!row.party||existing.party===row.party)))continue;
   stances.push(row);
  }
- const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。</p>';
+ const endings=(c.sessions||[]).map(s=>s.speeches?.at(-1)?.text||'');
+ const deferred=endings.some(text=>/(?:次回|明日|後日)[^。]{0,45}各会派[^。]{0,45}(?:ご意見|取扱い|態度)/.test(text));
+ const withdrawn=endings.some(text=>/取下げを承認することに決定/.test(text));
+ const emptyMessage=withdrawn?'収録した審議には、取下げを承認した記録があります。':
+  deferred?'収録した審議では、会派の意見聴取を次回以降に行うとしています。後日の態度表明はこの欄で確認できていません。':
+  '収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。';
+ const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">'+E(emptyMessage)+'</p>';
  return '<section class="stancebox"><h2>各会派の態度表明・発言</h2>'+stanceHtml+'</section>';
 }
 function caseActions(c){
