@@ -261,7 +261,8 @@ function caseStances(c){
       (row.party && existing.party===row.party && row.date && existing.text?.startsWith(row.date) &&
        row.speaker && normalizeStance(existing.text).startsWith(normalizeStance(row.date+row.speaker.replace(/\s*(?:副委員長|委員長|委員)$/, ''))))) &&
      (!existing.date||existing.date===row.date) &&
-     (!existing.party||!row.party||existing.party===row.party)))continue;
+     (!existing.party||!row.party||existing.party===row.party||
+      (row.source && existing.source===row.source && existing.speaker===row.speaker))))continue;
   stances.push(row);
  }
  const endings=(c.sessions||[]).map(s=>s.speeches?.at(-1)?.text||'');

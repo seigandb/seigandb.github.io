@@ -24,6 +24,10 @@ const lookup = load('data/case_index.json');
 const cases = load('data/search.json');
 let checked = 0;
 const pending = [];
+const coverage = [];
+const later = /(?:次回|明日|後日)[^。]{0,50}(?:各会派|討論|採決|表決)/;
+const decision = /(?:不採択|採択|継続審査|取下げ)[^。]{0,35}(?:決定|といたします|と認めます)|(?:賛成者|起立者)(?:多数|少数)/;
+const solicitation = /各会派[^。]{0,45}(?:取(?:り)?扱い|態度|ご意見|御意見)/;
 const byCouncil = Object.create(null);
 for (const c of cases) {
   const ref = lookup[c.id]?.detail;
@@ -36,6 +40,15 @@ for (const c of cases) {
   const totals = byCouncil[c.org] ??= { checked: 0, withStatements: 0, empty: 0 };
   totals.checked++;
   const rendered = render({...c, ...detail.fields});
+  for (const session of sessions) {
+    const speeches = session.speeches;
+    const ending = speeches.slice(-2).map(s => s.text || '').join('\n');
+    const flags = [];
+    if (later.test(ending)) flags.push('later_hearing_referenced');
+    if (solicitation.test(ending) && !decision.test(ending)) flags.push('statement_boundary_review');
+    if (session.boundary === 'partial') flags.push('partial_transcript');
+    if (flags.length) coverage.push({council:c.org, case_id:c.id, date:session.date, source:session.source || speeches.at(-1).source, flags});
+  }
   if (rendered.includes('<article class="recordcard">')) {
     totals.withStatements++;
     continue;
@@ -51,5 +64,5 @@ for (const c of cases) {
     })
   });
 }
-console.log(JSON.stringify({snapshot:index.source_sha256, checked, byCouncil, pending}, null, 2));
+console.log(JSON.stringify({snapshot:index.source_sha256, checked, byCouncil, pending, coverage}, null, 2));
 
