@@ -292,6 +292,22 @@ function collectedStances(c){
  }
  return rows;
 }
+function stanceResultOverview(stances){
+ const groups=new Map();
+ for(const x of stances){
+  const party=String(x.party||'').trim(),speaker=String(x.speaker||'').trim();
+  const name=party||speaker||'発言者未確認';
+  const scope=party?'会派名あり':speaker?'会派未確認':'発言者未確認';
+  const position=x.joint?'一括審議・個別態度未確認':String(x.position||'').trim()||'態度未確認';
+  const key=JSON.stringify([scope,name,position,!party&&!speaker?groups.size:null]);
+  if(!groups.has(key))groups.set(key,{name,scope,position,speakers:new Set(),dates:new Set()});
+  const row=groups.get(key);
+  if(party&&speaker&&speaker!==party)row.speakers.add(speaker);
+  if(x.date)row.dates.add(String(x.date));
+ }
+ const body=[...groups.values()].map(r=>'<tr><td style="vertical-align:top;overflow-wrap:anywhere"><strong>'+E(r.name)+'</strong><br><small>'+E(r.scope+(r.speakers.size?' ｜ '+[...r.speakers].join('、'):''))+'</small></td><td style="vertical-align:top;overflow-wrap:anywhere"><strong>'+E(r.position)+'</strong>'+(r.dates.size?'<br><small>'+E([...r.dates].sort().join('、'))+'</small>':'')+'</td></tr>').join('');
+ return '<div class="stance-results"><h3>態度表明の結果一覧</h3><table style="table-layout:fixed;width:100%"><thead><tr><th scope="col">会派・議員等</th><th scope="col">表明した態度</th></tr></thead><tbody>'+body+'</tbody></table><p class="muted"><small>収録された態度表明の一覧です。会派名の記録は会派としての正式な決定を保証するものではなく、議決結果から各会派・議員の立場を推定しません。同じ発言者・態度はまとめ、異なる態度は別に表示しています。</small></p></div>';
+}
 function caseStances(c){
  const registered=Array.isArray(c.stances)?c.stances:[];
  const normalizeStance=text=>String(text||'').normalize('NFKC')
@@ -314,7 +330,7 @@ function caseStances(c){
   deferred?'収録した審議では、会派の意見聴取を次回以降に行うとしています。後日の態度表明はこの欄で確認できていません。':
   '収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。';
  const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">'+E(emptyMessage)+'</p>';
- return '<section class="stancebox"><h2>態度表明・関連発言</h2><p class="muted">会派の代表発言と個人の発言は区別して確認してください。会派名が未確認の発言から会派の立場を推定しません。</p>'+stanceHtml+'</section>';
+ return '<section class="stancebox"><h2>態度表明・関連発言</h2><p class="muted">会派の代表発言と個人の発言は区別して確認してください。会派名が未確認の発言から会派の立場を推定しません。</p>'+(stances.length?stanceResultOverview(stances)+'<h3 style="margin-top:20px">態度表明・関連発言の詳細</h3>':'')+stanceHtml+'</section>';
 }
 function caseActions(c){
  const url=new URL(caseURL(c),location.href).href;
