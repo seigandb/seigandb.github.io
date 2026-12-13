@@ -314,7 +314,7 @@ function caseStances(c){
   deferred?'収録した審議では、会派の意見聴取を次回以降に行うとしています。後日の態度表明はこの欄で確認できていません。':
   '収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。';
  const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">'+E(emptyMessage)+'</p>';
- return '<section class="stancebox"><h2>各会派の態度表明・発言</h2>'+stanceHtml+'</section>';
+ return '<section class="stancebox"><h2>態度表明・関連発言</h2><p class="muted">会派の代表発言と個人の発言は区別して確認してください。会派名が未確認の発言から会派の立場を推定しません。</p>'+stanceHtml+'</section>';
 }
 function caseActions(c){
  const url=new URL(caseURL(c),location.href).href;
