@@ -255,50 +255,82 @@ function historyView(c){
 }
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.historyrole){if(t.checked)hiddenRoles.delete(t.dataset.historyrole);else hiddenRoles.add(t.dataset.historyrole);render()}if(t.id==='historyFont'){caseFont=Number(t.value);try{localStorage.setItem('seiganCaseFont',String(caseFont))}catch{}render()}});
 document.addEventListener('click',e=>{if(e.target.closest('[data-printcase]'))window.print()});
-function collectedStances(c){
- const rows=[];
- for(const session of c.sessions||[]){
-  let active=false, invited='';
-  const joint=(session.joint_cases?.length||0)>1 || (session.joint_case_ids?.length||0)>1 || session.joint;
-  for(const speech of session.speeches||[]){
-   const text=speech.text||'', speaker=speech.speaker||'';
-   const chairLabel=speech.role==='chair' || /委員長$/.test(speaker);
-   const opens=/(?:取(?:り)?扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,30}(?:態度表明|(?:ご|御)意見).{0,15}(?:願|伺)|各会派の態度を|各会派.{0,25}取扱い.{0,24}(?:お願い|伺)|意見を求めます)/.test(text);
-   const closes=/(?:採決を行|表決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定))/.test(text);
-   const chair=chairLabel && (!/副委員長/.test(speaker) || opens || closes);
-   if(chair && closes) { active=false; invited=''; }
-   if(chair && opens && !/(?:次回|次の委員会|明日|後日)/.test(text)){active=true;invited='';}
+function stanceNorm(s){return String(s??'').normalize('NFKC').replace(/\s/g,'');}
+function stanceSpeechText(sp){return speechDisplayText({label:sp.speaker,role:sp.role,text:sp.text||''}).trim();}
+function stancePersonal(t){return /(?:私個人(?:として)?|個人として|私として|私自身(?:として)?)(?:は|の|[、,])/.test(t);}
+function stanceDeclaredPosition(t,active){
+ const p='(不採択|趣旨採択|一部採択|採択|継続(?:審査)?|賛成|反対)';
+ const direct=new RegExp(p+'(?:で|を|とすることを)(?:お願い(?:いた)?します|主張(?:いた)?します|主張させていただきます|主張するものであります|求めます|求めるところであります|求めたいと思います|させていただきます)|'+p+'(?:と(?:いたします|させていただきます|します)|の立場(?:から|で)(?:討論|意見|発言)|という結論(?:です|であります)|(?:いたします|します))','g');
+ const first=t.split('。',1)[0];
+ const clearConclusion=new RegExp('(?:^|[。\\n])\\s*(?:以上(?:のこと)?から[、,\\s]*|よって[、,\\s]*|したがって[、,\\s]*)'+p+'(?:です|であります|とします|といたします|とさせていただきます)[。\\s]*$');
+ // Explicit final outcome takes precedence over earlier discussion of other positions.
+ if(active){
+  const tail=t.trim().match(clearConclusion);if(tail)return tail[1];
+  const statements=[...t.matchAll(direct)];
+  if(statements.length){const hit=statements.at(-1);return hit.slice(1).find(Boolean);}
+  const declared=t.match(/^(?:本日[、\s]*)?(?:結論を出す|決める)(?:という(?:ところ|こと)(?:と|で)|で)?[、。\s]*(不採択|趣旨採択|一部採択|採択)(?:で(?:す|お願い)|とします)/);
+  if(declared)return declared[1];
+  if(/(?:項目|本件|本陳情|会派)[^。]{0,45}賛意を表/.test(t.slice(0,180)))return '賛意';
+ }
+ const hit=[...first.matchAll(direct)][0];return hit?hit.slice(1).find(Boolean):'';
+}
+function stanceAnalysis(c){
+ const rows=[],procedureKeys=new Set();
+ for(const [si,session] of (c.sessions||[]).entries()){
+  let active=false,caucusRound=false,invited='';
+  const joint=(session.joint_cases?.length||0)>1||(session.joint_case_ids?.length||0)>1||session.joint;
+  const seen=new Set();
+  for(const [pi,sp] of (session.speeches||[]).entries()){
+   if(!sp||typeof sp.text!=='string'||!sp.text.trim()||!['member','chair'].includes(sp.role))continue;
+   const text=sp.text,speaker=sp.speaker||'',t=stanceSpeechText(sp),key=si+':'+pi;
+   const duplicate=sp.sequence!=null?String(sp.sequence)+'|'+stanceNorm(speaker)+'|'+stanceNorm(text):null;
+   if(duplicate&&seen.has(duplicate))continue;if(duplicate)seen.add(duplicate);
+   const opens=/(?:取(?:り)?扱いについて[、\s]*(?:ご|御)?意見|各会派.{0,40}(?:態度表明|(?:ご|御)意見|取(?:り)?扱い).{0,24}(?:願|伺)|各会派の態度を|意見を求めます)/.test(t);
+   const closes=/(?:採決を行|表決を行|起立表決|討論を終|議題に供|審査を終了|結論を出す(?:とのご意見|ことに決定)|お諮りします|挙手をお願い|賛成者(?:多数|少数).{0,100}決定)/s.test(t);
+   const chairLabel=sp.role==='chair'||/委員長$/.test(speaker);
+   const chair=chairLabel&&(!/副委員長/.test(speaker)||opens||closes);
+   const deferred=/(?:次回|次の委員会|明日|後日)/.test(t);
+   if(chair&&closes){if(active)procedureKeys.add(key);active=false;caucusRound=false;invited='';}
+   if(chair&&opens&&!deferred&&!closes){active=true;caucusRound=/各会派|会派ごと|会派の/.test(t);invited='';procedureKeys.add(key);}
    if(chair){
-    const m=text.match(/(?:それでは|まず|次に|続いて|では)[、\s]*(.{2,45}?(?:会|党|団))からお願い(?:いた)?します。?\s*$/s);
-    if(active && m && !/[\n。]/.test(m[1]))invited=m[1];
-    if(active && !invited){
-     const short=text.trim().match(/(?:^|[。\n])\s*(?:(?:それでは|まず|続いて|次に)[、\s]*)?(自民(?:・無所属)?|公明|共産|維新|立憲)からお願い(?:いた)?します。?$/);
-     if(short)invited=short[1];
+    if(active){
+     const end=t.split(/[。\n]/).map(x=>x.trim()).filter(Boolean).at(-1)||'';
+     const m=end.match(/^(?:(?:それでは|まず|次に|続いて|では)[、,\s]*)?([^。、「」\n]{1,45}?)からお願い(?:いた)?します$/);
+     const short=caucusRound&&end.match(/^(?:続いて|続きまして|次に|まず)[、,\s]+([^。、「」\n]{1,30}?)(?:[、,\s]*(?:お願いします|お願いいたします|願います))?$/);
+     const known=m&&/(?:会|党|団|自民|公明|共産|維新|立憲|国民|無所属)/.test(m[1]);
+     if((caucusRound&&m)||known||short){const label=(m?.[1]||short?.[1]||'').trim();if(label&&!/(?:委員長|委員|議員|議長)$/.test(label)){invited=label;procedureKeys.add(key);}}
     }
-    continue;
+    if(opens||closes||procedureKeys.has(key)||!stancePersonal(t))continue;
    }
-   const first=text.replace(/^[○◯◆◎]\s*[^\n　]+[　\s]+(?:副)?委員[　\s]*/, '');
-   const named=first.match(/^([^。\n、]{2,42}(?:党|会|連合|議団))(?:としては|は)[、,]/)?.[1];
-   const party=speech.party||named||invited;
-   invited='';
-   if(speech.role==='official' || /(?:課長|部長|局長|次長|参事|室長)$/.test(speaker))continue;
-   const explicit=first.slice(0,500).match(/(?:^|[。、「\s])(?:本日)?(?:結論を出す(?:で|、|。)?\s*)?(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:で|を|とすることを)(?:お願い|主張|求め)/);
-   const direct=active && first.split('。',1)[0].match(/(不採択|趣旨採択|一部採択|採択|継続(?:審査)?)(?:を(?:主張|求め|させていただき)|と(?:いたし|させていただき))/);
-   const support=active && /(?:項目|本件|本陳情|会派)[^。]{0,45}賛意を表/.test(first.slice(0,180));
-   const declared=active && /^(?:本日[、\s]*)?(?:結論を出す|決める)(?:という(?:ところ|こと)(?:と|で)|で)?[、。\s]*(不採択|趣旨採択|一部採択|採択)(?:で(?:す|お願い)|とします)/.exec(first);
-   const caucusConclusion=active && /(?:我が会派としては|当会派としては)[、\s]*(不採択|趣旨採択|一部採択|採択)という結論です/.exec(first);
-   if((!explicit && !direct && !declared && !caucusConclusion && !support) || (!active && !named))continue;
-   rows.push({party,position:joint?'':(explicit?.[1]||direct?.[1]||declared?.[1]||caucusConclusion?.[1]||'賛意'),speaker,date:session.date,text,source:speech.source||session.source,joint});
+   const personal=stancePersonal(t),first=t.split('。',1)[0];
+   const named=first.match(/^([^。、\n]{1,60}?(?:党|会|連合|議団|議員団))(?:としては|といたしましては|は)[、,\s]*/)?.[1]||
+    first.match(/(?:に対して|に対しまして|に対し|について)[、,\s]*([^。、\n]{1,55}?(?:党|会|連合|議団|議員団))(?:としては|といたしましては|は)[、,\s]*/)?.[1];
+   const representation=/(?:我が|当|私どもの|わが)会派として|会派を代表して/.test(first);
+   const party=personal?'':(named||invited||(representation?sp.party:'')||'');
+   const invitedHere=invited;invited='';
+   const pos=stanceDeclaredPosition(t,active);
+   if(!pos)continue;
+   if(!active&&!named&&!representation&&!personal&&!/^(?:本件|本陳情|本請願|この陳情|この請願)?[、,\s]*(?:不採択|趣旨採択|一部採択|採択|継続(?:審査)?|賛成|反対)(?:を|と|の立場|いたし|します)/.test(first))continue;
+   const scope=personal?'personal':(party||representation||invitedHere)?'caucus':'unknown';
+   rows.push({party,position:joint?'':pos,speaker,date:session.date,text,source:sp.source||session.source,joint,scope,sessionIndex:si,speechIndex:pi});
   }
  }
- return rows;
+ return {rows,procedureKeys};
+}
+function collectedStances(c){return stanceAnalysis(c).rows;}
+function matchedRegisteredStance(sp,session,registered){
+ const body=stanceNorm(stanceSpeechText(sp));
+ const candidates=registered.filter(x=>x&&x.speaker&&x.text&&(x.position||x.joint)&&x.date===session.date&&stanceNorm(x.speaker)===stanceNorm(sp.speaker)&&
+  (stanceNorm(x.text)===stanceNorm(sp.text)||stanceNorm(stanceSpeechText({speaker:x.speaker,role:sp.role,text:x.text}))===body));
+ if(!candidates.length)return null;
+ return candidates.find(x=>stancePersonal(x.text))||candidates.find(x=>x.party)||candidates[0];
 }
 function stanceResultOverview(stances){
  const groups=new Map();
  for(const x of stances){
   const party=String(x.party||'').trim(),speaker=String(x.speaker||'').trim();
   const name=party||speaker||'発言者未確認';
-  const scope=party?'会派名あり':speaker?'会派未確認':'発言者未確認';
+  const scope=x.scope==='personal'?'個人の態度表明':party?'会派名あり':x.scope==='caucus'?'会派名未確認':speaker?'表明主体未確定':'発言者未確認';
   const position=x.joint?'一括審議・個別態度未確認':String(x.position||'').trim()||'態度未確認';
   const key=JSON.stringify([scope,name,position,!party&&!speaker?groups.size:null]);
   if(!groups.has(key))groups.set(key,{name,scope,position,speakers:new Set(),dates:new Set()});
@@ -497,13 +529,12 @@ function memberSpeechSummary(c){
  const rows=[],sessions=Array.isArray(c.sessions)?c.sessions:[];
  const council=O.find(o=>String(o.id)===councilId(c));
  const noCaucus=c.caucus_system==='none'||c.caucus_system===false||council?.caucus_system==='none'||council?.caucus_system===false;
- const stanceRows=collectedStances(c).concat(Array.isArray(c.stances)?c.stances:[]);
+ const analysis=stanceAnalysis(c),stanceBySpeech=new Map(analysis.rows.map(x=>[x.sessionIndex+':'+x.speechIndex,x]));
+ const registered=Array.isArray(c.stances)?c.stances:[];
  const norm=v=>String(v||'').normalize('NFKC').replace(/\s/g,'');
  const identity=v=>norm(v);
- const stanceKey=(sp,date)=>[norm(sp.speaker),date||'',norm(sp.text)].join('|');
- const explicitCaucus=new Set(stanceRows.filter(x=>x.party&&x.speaker&&x.text&&!x.joint&&x.position).map(x=>stanceKey(x,x.date)));
- const recordedStance=new Set(stanceRows.filter(x=>x.speaker&&x.text&&(x.position||x.joint)).map(x=>stanceKey(x,x.date)));
- for(const session of sessions){
+
+ for(const [si,session] of sessions.entries()){
   if(!session||!Array.isArray(session.speeches))continue;
   const map=new Map();
   const get=(name,role='')=>{const key=identity(name);if(!key||/^(?:委員|議員|議長|委員長|副委員長|副議長|発言者未確認|不明|名無し)$/.test(norm(name)))return null;if(!map.has(key))map.set(key,{name:String(name),role,procedure:0,caucus:0,personal:0,question:0,unknown:0,stanceUnknown:0,total:0,metrics:emptySpeechMetrics(),attendance:false});return map.get(key)};
@@ -512,7 +543,7 @@ function memberSpeechSummary(c){
   const rosterVerified=roster?.verified===true&&roster.scope==='meeting'&&Array.isArray(roster.present)&&typeof roster.source==='string'&&!!safe(roster.source);
   if(rosterVerified)for(const person of roster.present){if(person&&typeof person.name==='string'&&['member','chair','vice_chair','speaker','deputy_speaker'].includes(person.role)){const row=get(person.name,person.role);if(row)row.attendance=true}}
   const seen=new Set();let unidentified=0;
-  for(const sp of session.speeches){
+  for(const [pi,sp] of session.speeches.entries()){
    if(!sp||!['member','chair'].includes(sp.role)||typeof sp.text!=='string'||!sp.text.trim())continue;
    const key=sp.sequence!=null?String(sp.sequence)+'|'+norm(sp.speaker)+'|'+norm(sp.text):null;if(key&&seen.has(key))continue;if(key)seen.add(key);
    const row=get(sp.speaker,sp.role);if(!row){unidentified++;continue}
@@ -523,12 +554,12 @@ function memberSpeechSummary(c){
    const personal=/(?:私個人(?:として)?|個人として|私として|私自身(?:として)?)(?:は|の|[、,])/.test(t);
    const procedural=/(?:議題といたします|審査に入ります|原本を回覧|朗読は省略|質疑をお願|質疑を終了|採決を行|表決を行|挙手をお願|起立をお願|審査を終了|開会|閉会|休憩|再開|各会派.{0,30}(?:お願い|伺)|(?:委員|議員)[。．]?\s*$|理事者の見解をお願)/.test(t);
    const substantive=/(?:お聞き|伺いた|質問|教えて|お答え|どう考え|でしょうか|と思います|と考えます|ご説明|御説明|確認したい|いかが)/.test(t);
-   const declaredStance=recordedStance.has(stanceKey(sp,session.date));
+   const evidence=stanceBySpeech.get(si+':'+pi)||matchedRegisteredStance(sp,session,registered);
    let kind='unknown';
-   if(!noCaucus&&!personal&&(((position||declaredStance)&&representation)||explicitCaucus.has(stanceKey(sp,session.date))))kind='caucus';
-   else if((position||declaredStance)&&(personal||noCaucus))kind='personal';
-   else if(position||declaredStance)kind='stanceUnknown';
-   else if(chair&&procedural&&!position&&!representation)kind='procedure';
+   if(evidence){
+    const individual=personal||evidence.scope==='personal'||noCaucus;
+    kind=individual?'personal':evidence.scope==='caucus'||evidence.party?'caucus':'stanceUnknown';
+   }else if(analysis.procedureKeys.has(si+':'+pi)||(chair&&procedural&&!position&&!representation))kind='procedure';
    else if(!chair&&!position&&!representation&&substantive)kind='question';
    else if(chair&&substantive&&!procedural&&!position)kind='question';
    row[kind]++;row.total++;addMemberSpeechMetrics(row,kind,t);
