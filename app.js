@@ -201,8 +201,37 @@ function caseHistory(c){
  if(c.result||c.decision)a.push({label:'審査・議決結果',date:c.decision||'日付未確認',text:c.result||'結果未確認',role:'result'});
  return a;
 }
+// Display only: remove a verified repeated speaker header, never a name in the spoken text.
+function speechDisplayText(record){
+ const text=record.text,label=record.label;
+ if(typeof text!=='string'||typeof label!=='string'||!['member','official','chair','unknown'].includes(record.role))return text;
+ const name=label.trim();
+ if(!name||Object.values(roleNames).includes(name))return text;
+ const norm=s=>s.normalize('NFKC').replace(/[\s\u3000]/g,'');
+ const target=norm(name.replace(/^[○◎●◆◇◯□■▲△※]+\s*/u,'').replace(/[：:]\s*$/u,''));
+ if(!target)return text;
+ // Only a marked, bracketed or clearly delimited leading header is eligible.
+ const candidates=[
+  /^[\s\u3000]*[○◎●◆◇◯□■▲△※]+[\s\u3000]*([^\r\n：:　 \t]{1,100}(?:[ \t　]+[^\r\n：:　 \t]{1,60}){0,5}?)(?:[：:]|[ \t　]+|\r?\n)[\s\u3000]*/u,
+  /^[\s\u3000]*[（(【\[]([^）)】\]\r\n]{1,150})[）)】\]][\s\u3000]*(?:[：:][\s\u3000]*)?/u,
+  /^[\s\u3000]*([^\r\n：:]{1,150}?)[：:][\s\u3000]*/u
+ ];
+ // Match exact normalized label against prefixes, allowing whitespace within names.
+ for(let end=1;end<=Math.min(text.length,200);end++){
+  const raw=text.slice(0,end),rest=text.slice(end);
+  const prefix=raw.replace(/^[\s\u3000]*[○◎●◆◇◯□■▲△※]+[\s\u3000]*/u,'');
+  if(norm(prefix)!==target)continue;
+  const sep=rest.match(/^(?:[：:][\s\u3000]*|[ \t　]+|\r?\n[\s\u3000]*)/u);
+  if(!sep)continue;
+  if(!/^[\s\u3000]*[○◎●◆◇◯□■▲△※]/u.test(raw)&&!/^[:：]/u.test(rest)&&!/^　|^ {2,}|^\t|^\r?\n/u.test(rest))continue;
+  const body=rest.slice(sep[0].length);
+  if(body.trim())return body;
+ }
+ for(const pattern of candidates){const m=text.match(pattern);if(m&&norm(m[1])===target&&text.slice(m[0].length).trim())return text.slice(m[0].length);}
+ return text;
+}
 function historyView(c){
- const all=caseHistory(c),a=all.filter(x=>!hiddenRoles.has(x.role));
+ const all=caseHistory(c),a=all.filter(x=>!hiddenRoles.has(x.role)).map(x=>({...x,text:speechDisplayText(x)}));
  const buttons='<div class="caseviews no-print" role="group" aria-label="表示形式">'+VIEW_MODES.map(([v,t])=>'<button type="button" data-caseview="'+v+'" aria-pressed="'+(caseView===v)+'" class="'+(caseView===v?'active':'')+'">'+t+'</button>').join('')+'</div>';
  const filters='<div class="viewtools no-print"><strong>表示調整</strong> '+Object.entries(roleNames).map(([v,t])=>'<label><input type="checkbox" data-historyrole="'+v+'" '+(!hiddenRoles.has(v)?'checked':'')+'> '+E(t)+'</label>').join('')+'<label>文字サイズ <select id="historyFont">'+[12,14,16,18,20,22,24].map(n=>'<option '+(caseFont===n?'selected':'')+' value="'+n+'">'+n+'px</option>').join('')+'</select></label><button type="button" data-printcase="1">印刷・PDF保存</button></div>';
  const meta=x=>'<small class="recordmeta">'+E([x.date,x.session,x.party].filter(Boolean).join(' ｜ '))+'</small>';
