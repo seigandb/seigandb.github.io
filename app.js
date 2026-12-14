@@ -290,15 +290,16 @@ function stanceAnalysis(c){
    const chairLabel=sp.role==='chair'||/委員長$/.test(speaker);
    const chair=chairLabel&&(!/副委員長/.test(speaker)||opens||closes);
    const deferred=/(?:次回|次の委員会|明日|後日)/.test(t);
-   if(chair&&closes){if(active)procedureKeys.add(key);active=false;caucusRound=false;invited='';}
+   if(chair&&closes){procedureKeys.add(key);active=false;caucusRound=false;invited='';}
    if(chair&&opens&&!deferred&&!closes){active=true;caucusRound=/各会派|会派ごと|会派の/.test(t);invited='';procedureKeys.add(key);}
    if(chair){
     if(active){
      const end=t.split(/[。\n]/).map(x=>x.trim()).filter(Boolean).at(-1)||'';
      const m=end.match(/^(?:(?:それでは|まず|次に|続いて|では)[、,\s]*)?([^。、「」\n]{1,45}?)からお願い(?:いた)?します$/);
      const short=caucusRound&&end.match(/^(?:続いて|続きまして|次に|まず)[、,\s]+([^。、「」\n]{1,30}?)(?:[、,\s]*(?:お願いします|お願いいたします|願います))?$/);
+     const call=caucusRound&&end.match(/^(?:(?:続いて|続きまして|次に|次|まず|では)[、,\s]+)?([^。、「」\n]{1,30}?)[、,\s]*(?:お願いいたします|お願いします|願います)$/);
      const known=m&&/(?:会|党|団|自民|公明|共産|維新|立憲|国民|無所属)/.test(m[1]);
-     if((caucusRound&&m)||known||short){const label=(m?.[1]||short?.[1]||'').trim();if(label&&!/(?:委員長|委員|議員|議長)$/.test(label)){invited=label;procedureKeys.add(key);}}
+     if((caucusRound&&m)||known||short||call){const label=(m?.[1]||short?.[1]||call?.[1]||'').trim();if(label&&!/(?:委員長|委員|議員|議長)$/.test(label)){invited=label;procedureKeys.add(key);}}
     }
     if(opens||closes||procedureKeys.has(key)||!stancePersonal(t))continue;
    }
@@ -552,7 +553,7 @@ function memberSpeechSummary(c){
    const position=/(?:不採択|趣旨採択|一部採択|採択|継続審査)(?:を(?:求め|主張|お願い)|と(?:いたし|します|考え)|で(?:お願い|結構))|(?:賛成|反対)(?:いたし|します|の立場)/.test(t);
    const representation=/(?:我が|当|私どもの|わが)会派として|会派を代表して|^(?:[^。\n、]{2,42}(?:党|会|連合|議団))(?:としては|は)[、,]/.test(t);
    const personal=/(?:私個人(?:として)?|個人として|私として|私自身(?:として)?)(?:は|の|[、,])/.test(t);
-   const procedural=/(?:議題といたします|審査に入ります|原本を回覧|朗読は省略|質疑をお願|質疑を終了|採決を行|表決を行|挙手をお願|起立をお願|審査を終了|開会|閉会|休憩|再開|各会派.{0,30}(?:お願い|伺)|(?:委員|議員)[。．]?\s*$|理事者の見解をお願)/.test(t);
+   const procedural=/(?:議題といたします|審査に入ります|原本を回覧|朗読は省略|質疑をお願|質疑を終了|質疑は以上でよろしいでしょうか|採決を行|表決を行|挙手をお願|起立をお願|審査を終了|開会|閉会|休憩|再開|各会派.{0,30}(?:お願い|伺)|(?:委員|議員)[。．]?\s*$|理事者の見解をお願)/.test(t);
    const substantive=/(?:お聞き|伺いた|質問|教えて|お答え|どう考え|でしょうか|と思います|と考えます|ご説明|御説明|確認したい|いかが)/.test(t);
    const evidence=stanceBySpeech.get(si+':'+pi)||matchedRegisteredStance(sp,session,registered);
    let kind='unknown';
