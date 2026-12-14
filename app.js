@@ -526,6 +526,10 @@ function memberSpeechAggregate(sessions){
  const normal=r=>memberSpeechMetric(r,['question','unknown']);
  return [...map.values()].sort((a,b)=>normal(b).characters-normal(a).characters||normal(b).count-normal(a).count||a.name.localeCompare(b.name,'ja'));
 }
+function chairTurnInvitation(t){
+ const s=String(t??'').normalize('NFKC').trim().replace(/\s+/g,'');
+ return /^(?:(?:はい|ええ|では|それでは|次に|次|続いて|続きまして|どうぞ|最後|関連|関連ですね|じゃあ|で)[、。,.]+)*(?:[\p{L}\p{N}々ヶ・]{0,24}(?:委員|議員|課長|部長|局長|理事者|室長|担当者))(?:[、,]?(?:どうぞ|お願いします|願います|お願いいたします))?[。.]?$/u.test(s);
+}
 function memberSpeechSummary(c){
  const rows=[],sessions=Array.isArray(c.sessions)?c.sessions:[];
  const council=O.find(o=>String(o.id)===councilId(c));
@@ -560,7 +564,7 @@ function memberSpeechSummary(c){
    if(evidence){
     const individual=personal||evidence.scope==='personal'||noCaucus;
     kind=individual?'personal':evidence.scope==='caucus'||evidence.party?'caucus':'stanceUnknown';
-   }else if(analysis.procedureKeys.has(si+':'+pi)||(chair&&procedural&&!position&&!representation))kind='procedure';
+   }else if(analysis.procedureKeys.has(si+':'+pi)||(chair&&(procedural||chairTurnInvitation(t))&&!position&&!representation))kind='procedure';
    else if(!chair&&!position&&!representation&&substantive)kind='question';
    else if(chair&&substantive&&!procedural&&!position)kind='question';
    row[kind]++;row.total++;addMemberSpeechMetrics(row,kind,t);
