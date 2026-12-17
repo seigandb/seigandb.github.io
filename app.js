@@ -55,7 +55,16 @@ function bodyPDF(c){return pdfDocs(c).some(d=>d.kind==='body'&&d.status!=='unava
 document.addEventListener('click',e=>{const b=e.target.closest('[data-pdf-page]');if(b){bodyPageOverride=Number(b.dataset.pdfPage)||1;render()}});
 function pdfMarkup(c,compact=false){const docs=pdfDocs(c);if(!docs.length)return compact?'':notice('公式PDFリンクは未登録です。出典の公式掲載ページをご確認ください。');return '<div class="official-pdfs'+(compact?' compact-pdfs':'')+'">'+docs.map(d=>{const label=({body:'本文PDF',attachment:'添付資料PDF',result:'審査結果PDF',minutes:'議事録PDF',related:'公式関連PDF'})[d.kind]||'公式関連PDF';return '<div class="pdf-item">'+(d.status==='unavailable'?'<span class="pdf-unavailable">'+E(label)+'（リンク利用不可）</span>':link(d.kind==='body'?pdfAt(d):d.url,label+'を開く ↗'))+(compact?'':'<small>'+E(d.kind==='related'?'資料の種類・本文内容は未確認です。':d.kind==='body'?'公式掲載原本へのリンクです。':'公式関連資料へのリンクです。')+'</small>')+'</div>'}).join('')+'</div>'}
 function registerPDF(c){const docs=[];if(c.original&&safe(c.original))docs.push({kind:'body',url:c.original,body_start_page:c.body_start_page,embed_status:c.pdf_embed_status,embed_allowed:c.pdf_embed_allowed});for(const d of (Array.isArray(c.documents)?c.documents:[])){if(d&&safe(d.url)&&['body','attachment','result','minutes','related'].includes(d.kind)&&!docs.some(x=>x.url===d.url))docs.push({kind:d.kind,url:d.url,status:d.status,body_start_page:d.body_start_page,embed_status:d.embed_status,embed_allowed:d.embed_allowed})}pdfRows.set(c.id,docs)}
-async function preparePDFs(){const loader=window.seiganLoader;if(loader.index.files['data/pdf_body_pages.json']){const rows=await loader.file('data/pdf_body_pages.json');for(const [url,v] of Object.entries(rows))if(safe(url)&&Number.isInteger(v.body_start_page)&&v.body_start_page>0)pdfPageIndex.set(url,v)}await Promise.all(loader.index.shards.map(async sh=>{const data=await loader.file(sh.path);for(const c of data.cases)registerPDF(c)}))}
+async function preparePDFPageIndex(){const loader=window.seiganLoader;if(loader.index.files['data/pdf_body_pages.json']){const rows=await loader.file('data/pdf_body_pages.json');for(const [url,v] of Object.entries(rows))if(safe(url)&&Number.isInteger(v.body_start_page)&&v.body_start_page>0)pdfPageIndex.set(url,v)}}
+async function preparePDFs(){const loader=window.seiganLoader;await preparePDFPageIndex();await Promise.all(loader.index.shards.map(async sh=>{const data=await loader.file(sh.path);for(const c of data.cases)registerPDF(c)}))}
+function registerCaseCoverage(c){
+ if(coverageReady)return;
+ const events=Array.isArray(c.events)&&c.events.some(t=>typeof t==='string'&&t.trim());
+ const sessions=(Array.isArray(c.sessions)?c.sessions:[]).filter(s=>s&&Array.isArray(s.speeches));
+ const recorded=sessions.map(s=>s.speeches.filter(t=>t&&typeof t.text==='string'&&t.text.trim())).filter(x=>x.length);
+ const n=recorded.reduce((a,x)=>a+x.length,0);
+ coverageRows.set(c.id,{level:n?'minutes':events?'history':'basic',speeches:n,sessions:recorded.length,events,draft:sessions.some(s=>s.edition==='draft'),joint:sessions.some(s=>s.joint===true)});
+}
 function recordInfo(c){return coverageRows.get(c.id)||{level:'unknown',speeches:0,sessions:0,events:false}}
 async function prepareCoverage(){
  if(coverageReady)return;if(coveragePromise)return coveragePromise;
@@ -78,11 +87,12 @@ function minutesQuickLinks(){
  const p=params(),mine=browseMode==='mine',isSearch=route()==='search';
  const base=isSearch?Object.fromEntries(p):mine?{mine:'1'}:{};
  const scope=base.mine==='1'?C.filter(c=>myIds.includes(councilId(c))):C;
- const all=scope.filter(c=>recordInfo(c).speeches>0).length;
+ const count=window.seiganLoader.index.minutes_cases;
+ const all=coverageReady?scope.filter(c=>recordInfo(c).speeches>0).length:base.mine!=='1'&&Number.isInteger(count)&&count>=0?count:null;
  const next={...base,record:'minutes'},back={...base};delete back.record;
  const active=isSearch&&p.get('record')==='minutes';
  const href=x=>'#search'+(Object.keys(x).length?'?'+new URLSearchParams(x):'');
- return '<section class="minutes-quick no-print" aria-label="議事録を探す"><a class="minutes-quick-main" href="'+E(href(next))+'" '+(active?'aria-current="page"':'')+'>議事録が読める案件だけ表示 <strong>'+all+'件</strong></a>'+(active?'<a class="minutes-quick-back" href="'+E(href(back))+'">すべての案件に戻る</a>':'')+'<small>'+ (base.mine==='1'?'マイ自治体の収録範囲':'全国の収録範囲')+' ｜ 発言本文が収録された案件のみ</small></section>';
+ return '<section class="minutes-quick no-print" aria-label="議事録を探す"><a class="minutes-quick-main" href="'+E(href(next))+'" '+(active?'aria-current="page"':'')+'>議事録が読める案件だけ表示'+(all===null?'':' <strong>'+all+'件</strong>')+'</a>'+(active?'<a class="minutes-quick-back" href="'+E(href(back))+'">すべての案件に戻る</a>':'')+'<small>'+ (base.mine==='1'?'マイ自治体の収録範囲':'全国の収録範囲')+' ｜ 発言本文が収録された案件のみ</small></section>';
 }
 
 function listControls(){return '<div class="list-controls no-print"><strong>一覧の表示方式</strong><div class="chips" role="group" aria-label="一覧の表示方式">'+LIST_MODES.map(([v,t])=>'<button type="button" data-list-mode="'+v+'" aria-pressed="'+(listMode===v)+'">'+t+'</button>').join('')+'</div><label><input type="checkbox" id="listPriority" '+(listPriority?'checked':'')+'> 議事録ありを優先表示</label><div class="list-legend"><span class="record-availability minutes">議事録あり</span><span class="record-availability history">審査経過あり</span><span class="record-availability basic">基本情報のみ</span></div></div>'}
@@ -627,11 +637,16 @@ let renderGeneration=0;
 async function render(){
  const generation=++renderGeneration;
  try {
-  if(!coverageReady)await prepareCoverage();if(pdfRows.size!==C.length)await preparePDFs();
   if(route()==='case'){
    const id=params().get('id');
    main.textContent='案件データ読み込み中…';
-   await window.seiganLoader.detail(id);if(generation!==renderGeneration)return;const c=C.find(x=>x.id===id),k=location.hash;if(detailRouteKey!==k){detailRouteKey=k;selectedBodyPDF=0;bodyPageOverride=null;if(validSetting(params(),'view',caseViewValid))detailTab='表示切替';else detailTab=c&&bodyPDF(c)?'本文・原本':c&&recordInfo(c).speeches?'表示切替':'基本情報'}const display=resolveCasePresentation();caseView=display.view;caseStats=display.stats;
+   // A direct case link needs only its verified shard and detail, not every council.
+   const c=await window.seiganLoader.detail(id);
+   if(generation!==renderGeneration)return;
+   if(c){await preparePDFPageIndex();if(generation!==renderGeneration)return;registerPDF(c);registerCaseCoverage(c)}
+   const k=location.hash;if(detailRouteKey!==k){detailRouteKey=k;selectedBodyPDF=0;bodyPageOverride=null;if(validSetting(params(),'view',caseViewValid))detailTab='表示切替';else detailTab=c&&bodyPDF(c)?'本文・原本':c&&recordInfo(c).speeches?'表示切替':'基本情報'}const display=resolveCasePresentation();caseView=display.view;caseStats=display.stats;
+  }else{
+   if(!coverageReady)await prepareCoverage();if(pdfRows.size!==C.length)await preparePDFs();
   }
   if(route()!=='case')detailRouteKey='';if(generation===renderGeneration){renderNow();main.insertAdjacentHTML('afterbegin',modeBar()+minutesQuickLinks())}
  }catch(e){
