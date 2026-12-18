@@ -220,22 +220,28 @@ function setCasePresentation(key,value){
  history.replaceState(null,'',hash);detailRouteKey=location.hash;render();
 }
 
-const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',chair:'議事進行',unknown:'発言者・役割未確認'};
+const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',chair:'議事進行',unknown:'発言者・役割未確認',chairUnknown:'委員長等・発言内容未確定'};
 function caseHistory(c){
  const a=[{label:'掲載案件',date:String(c.year)+'年',text:c.title,role:'document'}];
  if(c.date)a.push({label:'受理・付託（公式記載）',date:c.date,text:c.committee||'担当委員会未確認',role:'procedure'});
  else if(c.committee)a.push({label:'担当委員会',date:'日付未確認',text:c.committee,role:'procedure'});
  for(const t of (c.events||[]))if(typeof t==='string'&&t)a.push({label:'審査経過（公式記載）',date:'',text:t,role:'procedure'});
- for(const session of (Array.isArray(c.sessions)?c.sessions:[])){
+ const classification=stanceAnalysis(c),stanceMap=new Map(classification.rows.map(x=>[x.sessionIndex+':'+x.speechIndex,x]));
+ for(const [si,session] of (Array.isArray(c.sessions)?c.sessions:[]).entries()){
   if(!session||!Array.isArray(session.speeches))continue;
   if(session.edition==='draft'||session.joint===true){
    const related=(session.joint_case_ids||[]).map(id=>C.find(x=>x.id===id)).filter(Boolean);
    const description=[session.edition==='draft'?'公式掲載の未定稿・審査部分抜粋です。確定版と異なる場合があります。':'',session.joint===true?'共同審査：'+related.map(x=>numberLabel(x)).join('、')+'。以下は対象案件に共通する記録で、各発言がこの案件だけに向けられたとは限りません。':''].filter(Boolean).join('\n');
    a.push({label:'議事録の収録範囲・版情報',date:session.date||'',text:description,role:'document',source:session.source||'',session:session.committee||''});
   }
-  for(const sp of session.speeches){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
+  for(const [pi,sp] of session.speeches.entries()){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
    const role=['member','official','chair'].includes(sp.role)?sp.role:'unknown';
-   a.push({label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''});
+   const record={label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''};
+   if(!isChairSpeech(sp)){a.push(record);continue}
+   const t=speechDisplayText(record),classified=chairSpeechClassification(t);
+   const evidence=stanceMap.get(si+':'+pi)||matchedRegisteredStance(sp,session,c.stances||[]);
+   if(evidence){a.push({...record,role:'member'});continue}
+   for(const part of classified.parts)a.push({...record,text:part.text,role:part.kind==='procedure'?'chair':part.kind==='question'?'member':'chairUnknown'});
   }
  }
  if(c.result||c.decision)a.push({label:'審査・議決結果',date:c.decision||'日付未確認',text:c.result||'結果未確認',role:'result'});
@@ -288,9 +294,9 @@ function historyView(c){
  else if(caseView==='timeline')body='<ol class="casetime">'+a.map(x=>'<li>'+meta(x)+h(x)+p(x)+src(x)+'</li>').join('')+'</ol>';
  else if(caseView==='minutes')body='<div class="caseminutes">'+a.map(x=>'<article>'+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
  else body='<div class="tablewrap"><table><thead><tr><th>日付</th><th>記録種別</th><th>内容</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+E(x.date||'未確認')+'</td><td>'+E(x.label)+'</td><td>'+E(x.text)+' '+src(x)+'</td></tr>').join('')+'</tbody></table></div>';
- const speechCount=all.filter(x=>['member','official','chair','unknown'].includes(x.role)).length;
+ const speechCount=all.filter(x=>['member','official','chair','unknown','chairUnknown'].includes(x.role)).length;
 
- return '<section class="casehistory" style="--history-font:'+caseFont+'px"><h2>議事録全体（収録範囲）</h2>'+buttons+filters+notice(speechCount?'収録された発言記録と公式一覧情報を表示。自動分類は誤判定の可能性があります。':'現在は公式一覧の記載事項のみ。発言記録ではありません。未取得の議事録・本文・審査経過は補作しません。')+(c.review_note?notice(c.review_note):'')+(Array.isArray(c.sessions)&&c.sessions.some(s=>s.boundary==='partial')?notice('一部の審査記録は抜粋です。会議録全文は公式議事録で確認できます。'):'')+'<div class="historyrecords">'+(a.length?body:notice('表示条件に該当する記録がありません。'))+'</div><p>'+link(c.source,'公式掲載ページ')+(c.original?'　'+link(c.original,'公式原本PDF'):'')+'</p></section>';
+ return '<section class="casehistory" style="--history-font:'+caseFont+'px"><h2>議事録全体（収録範囲）</h2>'+buttons+filters+notice(speechCount?'収録された発言記録と公式一覧情報を表示。委員長等の発言は内容別に区分して表示します（発言者・順序は保持）。自動分類は誤判定の可能性があります。':'現在は公式一覧の記載事項のみ。発言記録ではありません。未取得の議事録・本文・審査経過は補作しません。')+(c.review_note?notice(c.review_note):'')+(Array.isArray(c.sessions)&&c.sessions.some(s=>s.boundary==='partial')?notice('一部の審査記録は抜粋です。会議録全文は公式議事録で確認できます。'):'')+'<div class="historyrecords">'+(a.length?body:notice('表示条件に該当する記録がありません。'))+'</div><p>'+link(c.source,'公式掲載ページ')+(c.original?'　'+link(c.original,'公式原本PDF'):'')+'</p></section>';
 }
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.historyrole){if(t.checked)hiddenRoles.delete(t.dataset.historyrole);else hiddenRoles.add(t.dataset.historyrole);render()}if(t.id==='historyFont'){caseFont=Number(t.value);try{localStorage.setItem('seiganCaseFont',String(caseFont))}catch{}render()}});
 document.addEventListener('click',e=>{if(e.target.closest('[data-printcase]'))window.print()});
@@ -570,6 +576,71 @@ function chairTurnInvitation(t){
  const s=String(t??'').normalize('NFKC').trim().replace(/\s+/g,'');
  return /^(?:(?:はい|ええ|では|それでは|次に|次|続いて|続きまして|どうぞ|最後|関連|関連ですね|じゃあ|で)[、。,.]+)*(?:[\p{L}\p{N}々ヶ・]{0,24}(?:委員|議員|課長|部長|局長|理事者|室長|担当者))(?:[、,]?(?:どうぞ|お願いします|願います|お願いいたします))?[。.]?$/u.test(s);
 }
+
+// Chair is a speaker role, not a speech-content category. Preserve sentence text and order.
+// Split at Japanese sentence endings, retaining whitespace and stage directions.
+function isChairSpeech(sp){return sp.role==='chair'||(['member','',null,undefined,'unknown'].includes(sp.role)&&/(?:副委員長|委員長|副議長|議長)$/.test(String(sp.speaker||'').normalize('NFKC').replace(/\s/g,'')));}
+function chairSentenceProcedure(text){
+ const s=String(text).normalize('NFKC').replace(/\s/g,'').replace(/[。.!！?？]+$/,'');
+ if(!s)return true;
+ if(/^(?:[（(〔【][^）)〕】]*(?:呼ぶ者|発言する者|挙手|回覧|拍手|休憩|再開|異議|なし)[^）)〕】]*[）)〕】])+$/.test(s))return true;
+ if(/^(?:午後|午前)?[0-9]+時[0-9]*分?(?:休憩|再開)(?:(?:午後|午前)?[0-9]+時[0-9]*分?(?:休憩|再開))?$/.test(s))return true;
+ if(chairTurnInvitation(s)||/^(?:(?:はい|ええ|うん|では|それでは)[、,])?(?:[\p{L}\p{N}々ヶ・]{0,24}(?:副委員長|副議長|委員|議員|課長|部長|局長|室長|理事者))[、,]?(?:どうぞ|よろしいですか)?$/u.test(s))return true;
+ if(/^(?:はい|ええ|うん|どうぞ|関連(?:ですか|ですね|で)?|えっ|ご意見として|ご質問として|分かりました|わかりました|ありがとうございました|ありがとうございます|よろしくお願いします|よろしくお願いいたします|よろしい(?:ですか|でしょうか)|いいですか|ございますか|ありますか|ほか(?:に)?(?:よろしいですか|ありますか|ございますか|いかがですか)?|そのように(?:します|いたします|させていただきます)|(?:では|それでは)[、,]?そのように(?:します|いたします|させていただきます))$/.test(s))return true;
+ if(/^(?:続いて|続きまして|次に|まず|自民|公明|共産|立憲|維新|国民|無所属|フォーラム|つばさ|フェア民)[、,]?(?:[^\p{P}]{1,22}[、,]?)?(?:から)?(?:お願い(?:いた)?します|願います)$/u.test(s) && /(?:自民|公明|共産|立憲|維新|国民|無所属|フォーラム|つばさ|フェア民|会|党)/.test(s))return true;
+ if(/^(?:続いて|続きまして|次に|まず)[、,]?(?:自民(?:・無所属)?|公明|共産|立憲(?:・無所属)?|維新|国民|無所属|フォーラム|つばさ|フェア民)$/.test(s))return true;
+ if(/^(?:自民(?:・無所属)?|公明|共産|立憲(?:・無所属)?|維新|国民|無所属|フォーラム|つばさ|フェア民)(?:から)?(?:お願い(?:いた)?します|願います)$/.test(s))return true;
+ if(/^(?:賛成者?(?:多数|少数|同数)|全員一致)(?:であります|です|でございます)?$/.test(s))return true;
+ if(/^(?:それでは[、,]?)?(?:継続|採決|結論|不採択|採択).{0,30}(?:意見が分かれましたので)?お諮りします$/.test(s))return true;
+ // Restrict exclusions to direct operational phrases, not occurrences in policy discussion.
+ if(/^(?:(?:はい|では|それでは|なお|次に|続いて|続きまして|まず|これより|以上で|ここで|一旦|本日)[、,]?)?(?:原本を回覧|書記の朗読は省略|陳情書の朗読は省略|朗読は省略|理事者の見解を(?:お願|求め)|委員の皆(?:様|さん)(?:から|、)?(?:ご)?質疑|質疑を(?:お願|終了|行)|ご質疑等?が(?:ござい|あり)|ほかにご質疑|質疑は以上|各会派(?:に|から|の)(?:本陳情の)?(?:取(?:り)?扱い|態度|(?:ご|御)?意見)|採決を(?:行|し)|表決を(?:行|し)|挙手を(?:お願|求め)|起立を(?:お願|求め)|お諮りします|休憩(?:し|に|を|と)|再開(?:し|いた)|開会(?:し|いた)|閉会(?:し|いた)|委員会を(?:再開|休憩|閉会|開会)|朗読が終わりました|説明が終わりました|ご説明を頂きました)/.test(s))return true;
+ if(/^(?:なお[、,]?)?審査時間を考慮し[、,].{0,35}朗読は省略/.test(s))return true;
+ if(/^(?:次に|続いて|続きまして|それでは|では)[、,]?.{0,450}(?:の審査に入ります|を議題と(?:いた)?します|の審査を(?:行います|始めます)|を一括して審査することでよろしい(?:ですか|でしょうか))$/.test(s))return true;
+ if(/^(?:本日については[、,]?)?質疑は前回行っておりますので[、,]?本日はよろしいでしょうか$/.test(s))return true;
+ if(/^(?:それでは[、,]?)?本日は継続とし[、,]?次回[、,]?各会派の取(?:り)?扱いを含めた(?:ご|御)?意見を伺います/.test(s))return true;
+ if(/^(?:本件|本陳情|本請願)(?:につきまして|について)[、,]?(?:採択|不採択|継続(?:審査)?|結論を出すこと).{0,35}(?:挙手を(?:お願|求め)|起立を(?:お願|求め))/.test(s))return true;
+ if(/^(?:(?:はい|それでは|では|続いて|次に|なお)[、,]?)?(?:他|ほか)(?:に|は|の)?(?:ご意見|ご質疑|質問|ご発言)?(?:は|が)?(?:いかが(?:ですか|でしょうか)|よろしい(?:ですか|でしょうか)|ございませんか|ございますか|ありますか|どうですか)$/.test(s))return true;
+ if(/^(?:(?:はい|それでは|では)[、,]?)?委員の皆(?:様|さま|さん)(?:から|に|、)?(?:何か)?(?:ご|御)?(?:意見|質疑|発言)(?:が|を|は)?.{0,36}(?:お願い(?:いた)?します|いただきたいと思います|頂きたいと思います|ございますか|ありますか|願います)$/.test(s))return true;
+ if(/^(?:(?:はい|それでは|では)[、,]?)?(?:本件.{0,20})?(?:陳情|請願)?の?取(?:り)?扱いについて.{0,30}(?:いかが(?:ですか|でしょうか|いたしましょうか)|(?:お)?伺い(?:ます|たいと思います)|意見を(?:願います|お願いします))$/.test(s))return true;
+ if(/^(?:(?:はい|それでは|では)[、,]?)?(?:本件|本陳情|本請願|本日|.{0,6}件の陳情).{0,28}(?:継続(?:審査)?と(?:いたします|します|させていただきます)|一括で審査することで進めたいと思いますが[、,]?よろしいでしょうか)$/.test(s))return true;
+ if(/^(?:次に|続いて|続きまして|それでは|では)[、,]?.{0,450}(?:を一括して審査に入ります|を一括して審査することにしたいと思いますが[、,]?よろしいでしょうか|審査を終了するということでよろしいですか|陳情審査を終了します)$/.test(s))return true;
+ if(/^(?:いかがでしょうか|いかがですか|ご意見はなしでよろしいですか|特に今日の段階ではご意見はなしでよろしいですか|今継続とございましたが[、,]?よろしいですか)$/.test(s))return true;
+ if(/^(?:賛成者?(?:多数|少数|同数)|全員(?:賛成|一致)|よって[、,]?.{0,100}(?:決定しました|決定いたしました)|(?:継続|継続審査)でよろしい(?:ですか|でしょうか)|(?:それでは[、,]?)?(?:本件|本陳情|本請願|以上で).{0,100}審査を終了(?:します|いたします))$/.test(s))return true;
+ return false;
+}
+function chairSentenceKind(text){
+ const s=String(text).normalize('NFKC').replace(/\s/g,'');
+ if(chairSentenceProcedure(text))return 'procedure';
+ // Questions to officials and policy opinions, not merely procedural prompts.
+ if(/(?:お聞き|伺いた|お答え|教えて|どう考え|でしょうか|ですかね|なのですか|なんですか|何(?:か|を|が|で)|ど(?:んな|う|ちら|こ|のよう)|と思(?:い|う)|と考え|ご説明|御説明|確認したい|いかが|質問|必要|すべき|してほしい|私(?:のほう|から|は|自身)|分析)/.test(s))return 'question';
+ return 'unknown';
+}
+function chairSpeechParts(text){
+ const raw=String(text??'');
+ // PDF line breaks may be wrapping, so split only on sentence punctuation or explicit stage directions.
+ const chunks=(raw.match(/[^。！？!?]+[。！？!?]*|[。！？!?]+/gu)||[]).flatMap(sentence=>sentence.split(/([\s]*[（(〔【][^）)〕】]*(?:呼ぶ者|発言する者|挙手|回覧|拍手|異議)[^）)〕】]*[）)〕】])/gu).filter(Boolean));
+ const parts=[];
+ for(const chunk of chunks){
+  const kind=chairSentenceKind(chunk);
+  if(parts.length&&parts.at(-1).kind===kind)parts.at(-1).text+=chunk;
+  else parts.push({kind,text:chunk});
+ }
+ return parts;
+}
+function chairSpeechClassification(text){
+ const parts=chairSpeechParts(text),ordinary=parts.filter(x=>x.kind!=='procedure');
+ // Keep a whole recorded turn as one counted speech; procedural fragments contribute zero characters.
+ // Promote unclassified neighbouring sentences only within the same uninterrupted substantive block.
+ const grouped=[];
+ for(let i=0;i<parts.length;){
+  if(parts[i].kind==='procedure'){grouped.push(parts[i++]);continue}
+  let j=i;while(j<parts.length&&parts[j].kind!=='procedure')j++;
+  const run=parts.slice(i,j);grouped.push({kind:run.some(p=>p.kind==='question')?'question':'unknown',text:run.map(p=>p.text).join('')});i=j;
+ }
+ const kind=grouped.some(p=>p.kind==='question')?'question':ordinary.length?'chairUnknown':'procedure';
+ return {parts:grouped,kind,text:grouped.filter(p=>p.kind==='question').map(p=>p.text).join('')};
+}
+
 function memberSpeechSummary(c){
  const rows=[],sessions=Array.isArray(c.sessions)?c.sessions:[];
  const council=O.find(o=>String(o.id)===councilId(c));
@@ -582,32 +653,33 @@ function memberSpeechSummary(c){
  for(const [si,session] of sessions.entries()){
   if(!session||!Array.isArray(session.speeches))continue;
   const map=new Map();
-  const get=(name,role='')=>{const key=identity(name);if(!key||/^(?:委員|議員|議長|委員長|副委員長|副議長|発言者未確認|不明|名無し)$/.test(norm(name)))return null;if(!map.has(key))map.set(key,{name:String(name),role,procedure:0,caucus:0,personal:0,question:0,unknown:0,stanceUnknown:0,total:0,metrics:emptySpeechMetrics(),attendance:false});return map.get(key)};
+  const get=(name,role='')=>{const key=identity(name);if(!key||/^(?:委員|議員|議長|委員長|副委員長|副議長|発言者未確認|不明|名無し)$/.test(norm(name)))return null;if(!map.has(key))map.set(key,{name:String(name),role,procedure:0,caucus:0,personal:0,question:0,unknown:0,stanceUnknown:0,chairUnknown:0,total:0,metrics:emptySpeechMetrics(),attendance:false});return map.get(key)};
   // Only explicitly verified meeting attendance records are accepted, not membership rosters.
   const roster=session.attendance;
   const rosterVerified=roster?.verified===true&&roster.scope==='meeting'&&Array.isArray(roster.present)&&typeof roster.source==='string'&&!!safe(roster.source);
   if(rosterVerified)for(const person of roster.present){if(person&&typeof person.name==='string'&&['member','chair','vice_chair','speaker','deputy_speaker'].includes(person.role)){const row=get(person.name,person.role);if(row)row.attendance=true}}
   const seen=new Set();let unidentified=0;
   for(const [pi,sp] of session.speeches.entries()){
-   if(!sp||!['member','chair'].includes(sp.role)||typeof sp.text!=='string'||!sp.text.trim())continue;
+   if(!sp||(!['member','chair'].includes(sp.role)&&!isChairSpeech(sp))||typeof sp.text!=='string'||!sp.text.trim())continue;
    const key=sp.sequence!=null?String(sp.sequence)+'|'+norm(sp.speaker)+'|'+norm(sp.text):null;if(key&&seen.has(key))continue;if(key)seen.add(key);
    const row=get(sp.speaker,sp.role);if(!row){unidentified++;continue}
    const t=speechDisplayText({label:sp.speaker,role:sp.role,text:sp.text}).trim();
-   const chair=sp.role==='chair'||/(?:副委員長|委員長|副議長|議長)$/.test(norm(sp.speaker));
+   const chair=isChairSpeech(sp);
    const position=/(?:不採択|趣旨採択|一部採択|採択|継続審査)(?:を(?:求め|主張|お願い)|と(?:いたし|します|考え)|で(?:お願い|結構))|(?:賛成|反対)(?:いたし|します|の立場)/.test(t);
    const representation=/(?:我が|当|私どもの|わが)会派として|会派を代表して|^(?:[^。\n、]{2,42}(?:党|会|連合|議団))(?:としては|は)[、,]/.test(t);
    const personal=/(?:私個人(?:として)?|個人として|私として|私自身(?:として)?)(?:は|の|[、,])/.test(t);
-   const procedural=/(?:議題といたします|審査に入ります|原本を回覧|朗読は省略|質疑をお願|質疑を終了|質疑は以上でよろしいでしょうか|採決を行|表決を行|挙手をお願|起立をお願|審査を終了|開会|閉会|休憩|再開|各会派.{0,30}(?:お願い|伺)|(?:委員|議員)[。．]?\s*$|理事者の見解をお願)/.test(t);
    const substantive=/(?:お聞き|伺いた|質問|教えて|お答え|どう考え|でしょうか|と思います|と考えます|ご説明|御説明|確認したい|いかが)/.test(t);
    const evidence=stanceBySpeech.get(si+':'+pi)||matchedRegisteredStance(sp,session,registered);
-   let kind='unknown';
+   let kind='unknown',metricText=t;
    if(evidence){
     const individual=personal||evidence.scope==='personal'||noCaucus;
     kind=individual?'personal':evidence.scope==='caucus'||evidence.party?'caucus':'stanceUnknown';
-   }else if(analysis.procedureKeys.has(si+':'+pi)||(chair&&(procedural||chairTurnInvitation(t))&&!position&&!representation))kind='procedure';
-   else if(!chair&&!position&&!representation&&substantive)kind='question';
-   else if(chair&&substantive&&!procedural&&!position)kind='question';
-   row[kind]++;row.total++;addMemberSpeechMetrics(row,kind,t);
+   }else if(chair){
+    const classified=chairSpeechClassification(t);
+    kind=classified.kind;metricText=classified.text;
+   }else if(analysis.procedureKeys.has(si+':'+pi))kind='procedure';
+   else if(!position&&!representation&&substantive)kind='question';
+   row[kind]++;row.total++;if(kind!=='chairUnknown')addMemberSpeechMetrics(row,kind,metricText);
   }
   rows.push({date:session.date||'日付未確認',committee:session.committee||'',source:session.source||'',rosterSource:rosterVerified?roster.source:'',rosterVerified,joint:!!session.joint||(session.joint_case_ids||[]).length>1,partial:session.boundary==='partial'||session.edition==='draft'||/抜粋|未定稿/.test(session.committee||''),members:[...map.values()],unidentified});
  }
@@ -616,7 +688,7 @@ function memberSpeechSummary(c){
 function memberSpeechSummaryView(c){
  const summary=memberSpeechSummary(c),rows=summary.rows,aggregate=memberSpeechAggregate(rows);
  const ordinary=['question','unknown'],stances=['caucus','personal','stanceUnknown'];
- const cols=[['procedure','議事進行'],...(!summary.noCaucus?[['caucus','会派態度表明']]:[]),['personal','個人態度表明'],['stanceUnknown','態度表明・主体未確定'],['question','質問・意見等'],['unknown','分類未確定'],['total','全発言回数（参考）']];
+ const cols=[['procedure','議事進行'],...(!summary.noCaucus?[['caucus','会派態度表明']]:[]),['personal','個人態度表明'],['stanceUnknown','態度表明・主体未確定'],['question','質問・意見等'],['unknown','分類未確定'],['chairUnknown','委員長等・内容未確定'],['total','全発言回数（参考）']];
  const fmt=n=>Number(n).toLocaleString('ja-JP');
  const cell=(n,cls='')=>'<td'+(cls?' class="'+cls+'"':'')+' style="text-align:center;font-variant-numeric:tabular-nums">'+E(n)+'</td>';
  const numberHead=label=>'<th scope="col" style="text-align:center">'+E(label)+'</th>';
@@ -627,7 +699,7 @@ function memberSpeechSummaryView(c){
  const stanceTable=members=>{const total=memberSpeechMetricTotal(members),parts=m=>(!summary.noCaucus?cell(fmt(m.metrics.caucus.count),'stance-caucus-count'):'')+cell(fmt(m.metrics.personal.count),'stance-personal-count')+cell(fmt(m.metrics.stanceUnknown.count),'stance-unknown-count');return '<div class="tablewrap"><table><thead><tr><th scope="col">議員名・役職</th>'+(!summary.noCaucus?numberHead('会派代表（回）'):'')+['個人（回）','主体未確定（回）','態度表明合計回数','態度表明総文字数','平均文字数／発言'].map(numberHead).join('')+'</tr></thead><tbody>'+members.map(m=>'<tr><th scope="row">'+E(m.name)+'</th>'+parts(m)+metricCells(m,stances)+'</tr>').join('')+'<tr class="speech-grand-total"><th scope="row">全議員合計</th>'+parts(total)+metricCells(total,stances)+'</tr></tbody></table></div>'};
  const overview=aggregate.length?'<section class="member-speech-total"><h3>通常発言・全収録会議の総合計</h3>'+ordinaryTable(aggregate)+'</section><section class="member-stance-total"><h3>態度表明・全収録会議の別枠集計</h3>'+stanceTable(aggregate)+'</section>':'';
  const sections=rows.map(s=>'<section class="member-session-summary"><h3>'+E(s.date)+'　'+E(s.committee)+'</h3>'+notice(s.rosterVerified?'公式の会議当日出席者情報を使用。個別案件の審査時点の在席は未確認です。':'出席者名簿は未収録です。発言者を確認できた議員のみ掲載し、欠席は推定しません。')+(s.joint?notice('共同審査の収録発言を含みます。個別案件だけの発言数ではありません。'):'')+(s.partial?notice('未定稿または部分収録の集計です。'):'')+(s.members.length?'<h4>会議別発言回数（分類内訳）</h4><div class="tablewrap"><table><thead><tr><th>議員名・役職</th>'+cols.map(x=>numberHead(x[1])).join('')+'</tr></thead><tbody>'+s.members.map(m=>'<tr><th scope="row">'+E(m.name)+(m.attendance?'（当日出席確認）':'')+'</th>'+cols.map(x=>cell(fmt(m[x[0]]))).join('')+'</tr>').join('')+'<tr><th>合計</th>'+cols.map(x=>cell(fmt(s.members.reduce((n,m)=>n+m[x[0]],0)))).join('')+'</tr></tbody></table></div><h4>通常発言（議事進行・態度表明を除く）</h4>'+ordinaryTable(s.members)+'<h4>態度表明（別枠）</h4>'+stanceTable(s.members):notice('氏名を確認できた議員の収録発言はありません。'))+(s.unidentified?notice('氏名未確認の議員・議事進行発言：'+s.unidentified+'回（個人集計外）'):'')+'<p>'+link(s.source,'公式議事録')+(s.rosterSource?'　'+link(s.rosterSource,'公式出席者出典'):'')+'</p></section>').join('');
- return '<section class="panel member-speech-summary"><h2>出席議員・議員別発言集計</h2>'+notice('収録された発言記録単位の自動集計です。理事者・事務局職員は対象外です。発言量は活動の一側面で、質・政策への貢献を直接評価する指標ではありません。')+(rows.length?notice('通常発言の回数・文字数・平均から、議事進行と態度表明（会派代表・個人・主体未確定）を除外します。態度表明は別枠で集計し、通常発言と重複計上しません。分類未確定の発言は通常発言に含めます。発言者見出し（判別できるもの）・空白・改行を除き、句読点は1文字と数えます。平均は小数第1位、対象0回は「—」です。自動分類には誤判定の可能性があります。総合計は表記が一致する議員ごとの収録会議合計です。共同審査・部分収録は各会議の注記をご確認ください。'):'')+overview+(sections||notice('議事録未収録のため、出席者・発言回数・文字数は未確認です。'))+'</section>';
+ return '<section class="panel member-speech-summary"><h2>出席議員・議員別発言集計</h2>'+notice('収録された発言記録単位の自動集計です。理事者・事務局職員は対象外です。発言量は活動の一側面で、質・政策への貢献を直接評価する指標ではありません。')+(rows.length?notice('通常発言の回数・文字数・平均から、議事進行と態度表明（会派代表・個人・主体未確定）を除外します。態度表明は別枠で集計し、通常発言と重複計上しません。一般議員の分類未確定の発言は通常発言に含めます。委員長・議長等は発言内容で分類し、質問・意見を含む発言は原記録1回として議事進行部分の文字数を除外します。質問・意見と確認できない委員長等の発言は内容未確定として別枠にし、通常発言の集計に含めません。発言者見出し（判別できるもの）・空白・改行を除き、句読点は1文字と数えます。平均は小数第1位、対象0回は「—」です。自動分類には誤判定の可能性があります。総合計は表記が一致する議員ごとの収録会議合計です。共同審査・部分収録は各会議の注記をご確認ください。'):'')+overview+(sections||notice('議事録未収録のため、出席者・発言回数・文字数は未確認です。'))+'</section>';
 }
 function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id);const body=embeddedBody(c)+caseStances(c)+historyView(c)+'<details><summary>公式PDF・関連資料</summary>'+pdfMarkup(c)+'</details>'+(caseStats==='show'?memberSpeechSummaryView(c):'');main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section id="caseExportContent" class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+numberLabel(c))+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1><div class="row no-print"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div>'+caseActions(c)+body+'</section>';document.querySelector('#caseWord').onclick=()=>caseWord(c);document.querySelector('#casePdf').onclick=()=>printCase(c);document.querySelector('#copyShareCase').onclick=async()=>{const url=sharedCaseURL(c);try{await navigator.clipboard.writeText(url);const status=document.querySelector('#shareCopyStatus');if(status)status.textContent='コピーしました'}catch{prompt('共有URLをコピーしてください',url)}};document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+numberLabel(c)+' '+c.title+'\n'+c.source+'\n'+sharedCaseURL(c);try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
 function stats(){main.innerHTML=header('統計・比較','取得済み一覧の集計。総受理件数とは異なります。')+metrics()+panel('年度別登録件数',[2022,2023,2024,2025,2026].map(y=>'<h3>'+y+'年</h3>'+unique(C.map(c=>c.org)).sort().map(o=>{const n=C.filter(c=>c.year===y&&c.org===o).length;return '<div class="row" style="margin:8px 0"><span style="width:70px">'+o+'</span><div class="bar"><i style="width:'+n/80*100+'%"></i></div><a href="#search?org='+encodeURIComponent(o)+'&year='+y+'">'+n+'件</a></div>'}).join('')).join(''))+notice('類似案件の自動判定は未整備です。')}
