@@ -225,7 +225,7 @@ function setCasePresentation(key,value){
  history.replaceState(null,'',hash);detailRouteKey=location.hash;render();
 }
 
-const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',chair:'議事進行',unknown:'発言者・役割未確認',chairUnknown:'委員長等・発言内容未確定'};
+const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',staff:'議会事務局',witness:'意見陳述者',auditor:'監査委員',chair:'議事進行',unknown:'発言者・役割未確認',chairUnknown:'委員長等・発言内容未確定'};
 function caseHistory(c){
  const a=[{label:'掲載案件',date:String(c.year)+'年',text:c.title,role:'document'}];
  if(c.date)a.push({label:'受理・付託（公式記載）',date:c.date,text:c.committee||'担当委員会未確認',role:'procedure'});
@@ -240,7 +240,7 @@ function caseHistory(c){
    a.push({label:'議事録の収録範囲・版情報',date:session.date||'',text:description,role:'document',source:session.source||'',session:session.committee||''});
   }
   for(const [pi,sp] of session.speeches.entries()){if(!sp||typeof sp.text!=='string'||!sp.text.trim())continue;
-   const role=['member','official','chair'].includes(sp.role)?sp.role:'unknown';
+   const role=['member','official','chair','staff','witness','auditor'].includes(sp.role)?sp.role:'unknown';
    const record={label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''};
    if(!isChairSpeech(sp)){a.push(record);continue}
    const t=speechDisplayText(record),classified=chairSpeechClassification(t);
@@ -255,7 +255,7 @@ function caseHistory(c){
 // Display only: remove a verified repeated speaker header, never a name in the spoken text.
 function speechDisplayText(record){
  const text=record.text,label=record.label;
- if(typeof text!=='string'||typeof label!=='string'||!['member','official','chair','unknown'].includes(record.role))return text;
+ if(typeof text!=='string'||typeof label!=='string'||!['member','official','chair','unknown','staff','witness','auditor','chairUnknown'].includes(record.role))return text;
  const name=label.trim();
  if(!name||Object.values(roleNames).includes(name))return text;
  const norm=s=>s.normalize('NFKC').replace(/[\s\u3000]/g,'');
@@ -299,7 +299,7 @@ function historyView(c){
  else if(caseView==='timeline')body='<ol class="casetime">'+a.map(x=>'<li>'+meta(x)+h(x)+p(x)+src(x)+'</li>').join('')+'</ol>';
  else if(caseView==='minutes')body='<div class="caseminutes">'+a.map(x=>'<article>'+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
  else body='<div class="tablewrap"><table><thead><tr><th>日付</th><th>記録種別</th><th>内容</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+E(x.date||'未確認')+'</td><td>'+E(x.label)+'</td><td>'+E(x.text)+' '+src(x)+'</td></tr>').join('')+'</tbody></table></div>';
- const speechCount=all.filter(x=>['member','official','chair','unknown','chairUnknown'].includes(x.role)).length;
+ const speechCount=all.filter(x=>['member','official','chair','unknown','chairUnknown','staff','witness','auditor'].includes(x.role)).length;
 
  return '<section class="casehistory" style="--history-font:'+caseFont+'px"><h2>議事録全体（収録範囲）</h2>'+buttons+filters+notice(speechCount?'収録された発言記録と公式一覧情報を表示。委員長等の発言は内容別に区分して表示します（発言者・順序は保持）。自動分類は誤判定の可能性があります。':'現在は公式一覧の記載事項のみ。発言記録ではありません。未取得の議事録・本文・審査経過は補作しません。')+(c.review_note?notice(c.review_note):'')+(Array.isArray(c.sessions)&&c.sessions.some(s=>s.boundary==='partial')?notice('一部の審査記録は抜粋です。会議録全文は公式議事録で確認できます。'):'')+'<div class="historyrecords">'+(a.length?body:notice('表示条件に該当する記録がありません。'))+'</div><p>'+link(c.source,'公式掲載ページ')+(c.original?'　'+link(c.original,'公式原本PDF'):'')+'</p></section>';
 }
