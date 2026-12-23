@@ -254,6 +254,8 @@ function caseHistory(c){
  return a;
 }
 // Display only: remove a verified repeated speaker header, never a name in the spoken text.
+// Presentation-only page delimiters; source and review hashes remain untouched.
+function stripSpeechPageMarkers(text){return typeof text==="string"?text.replace(/<[ \t]*PAGE[ \t]*=[ \t]*(?:"[0-9０-９]+"|'[0-9０-９]+'|[0-9０-９]+)[ \t]*\/?[ \t]*>|&lt;[ \t]*PAGE[ \t]*=[ \t]*(?:&quot;[0-9０-９]+&quot;|&#39;[0-9０-９]+&#39;|[0-9０-９]+)[ \t]*\/?[ \t]*&gt;/giu,""):text;}
 function speechDisplayText(record){
  const text=record.text,label=record.label;
  if(typeof text!=='string'||typeof label!=='string'||!['member','official','chair','unknown','staff','witness','auditor','chairUnknown'].includes(record.role))return text;
@@ -283,7 +285,7 @@ function speechDisplayText(record){
  return text;
 }
 function historyView(c){
- const all=caseHistory(c),a=all.filter(x=>!hiddenRoles.has(x.role)).map(x=>({...x,text:speechDisplayText(x)}));
+ const all=caseHistory(c),a=all.filter(x=>!hiddenRoles.has(x.role)).map(x=>({...x,text:stripSpeechPageMarkers(speechDisplayText({...x,text:stripSpeechPageMarkers(x.text)}))}));
  const buttons='<div class="caseviews no-print" role="group" aria-label="表示形式">'+VIEW_MODES.map(([v,t])=>'<button type="button" data-caseview="'+v+'" aria-pressed="'+(caseView===v)+'" class="'+(caseView===v?'active':'')+'">'+t+'</button>').join('')+'</div>';
  const filters='<div class="viewtools no-print"><strong>表示調整</strong> '+Object.entries(roleNames).map(([v,t])=>'<label><input type="checkbox" data-historyrole="'+v+'" '+(!hiddenRoles.has(v)?'checked':'')+'> '+E(t)+'</label>').join('')+'<label>文字サイズ <select id="historyFont">'+[12,14,16,18,20,22,24].map(n=>'<option '+(caseFont===n?'selected':'')+' value="'+n+'">'+n+'px</option>').join('')+'</select></label><button type="button" data-printcase="1">印刷・PDF保存</button></div>';
  const meta=x=>'<small class="recordmeta">'+E([x.date,x.session,x.party].filter(Boolean).join(' ｜ '))+'</small>';
@@ -417,7 +419,7 @@ function caseStances(c){
  const emptyMessage=withdrawn?'収録した審議には、取下げを承認した記録があります。':
   deferred?'収録した審議では、会派の意見聴取を次回以降に行うとしています。後日の態度表明はこの欄で確認できていません。':
   '収録した議事録から、この欄に表示できる態度表明を確認できていません。議事録本文もご確認ください。';
- const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(x.text||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">'+E(emptyMessage)+'</p>';
+ const stanceHtml=stances.length?'<div class="recordcards">'+stances.map(x=>'<article class="recordcard"><h3>'+E(x.party||x.speaker||'発言者未確認')+'　'+E(x.position||(x.joint?'一括審議の発言':'態度未確認'))+'</h3>'+('<p class="recordtext">'+E(stripSpeechPageMarkers(x.text)||'発言本文は未収録です。')+'</p>')+(x.date||x.speaker?'<small>'+E([x.date,x.party?x.speaker:''].filter(Boolean).join(' ｜ '))+'</small>':'')+(x.source?link(x.source,'出典'):'')+'</article>').join('')+'</div>':'<p class="muted">'+E(emptyMessage)+'</p>';
  return '<section class="stancebox"><h2>態度表明・関連発言</h2><p class="muted">会派の代表発言と個人の発言は区別して確認してください。会派名が未確認の発言から会派の立場を推定しません。</p>'+(stances.length?stanceResultOverview(stances)+'<h3 style="margin-top:20px">態度表明・関連発言の詳細</h3>':'')+stanceHtml+'</section>';
 }
 function caseActions(c){
@@ -559,7 +561,7 @@ function caseWord(c){
  setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
 }
 // Count recorded speech turns, not sentences; never infer absence or political affiliation.
-function speechCharacterCount(text){return Array.from(String(text??'').replace(/\s/gu,'')).length;}
+function speechCharacterCount(text){return Array.from(String(stripSpeechPageMarkers(text)??'').replace(/\s/gu,'')).length;}
 function emptySpeechMetrics(){return Object.fromEntries(['question','unknown','caucus','personal','stanceUnknown'].map(k=>[k,{count:0,characters:0}]));}
 function addMemberSpeechMetrics(row,kind,text){
  if(kind==='procedure')return;
