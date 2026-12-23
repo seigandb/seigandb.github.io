@@ -243,7 +243,7 @@ function caseHistory(c){
    const role=['member','official','chair','staff','witness','auditor'].includes(sp.role)?sp.role:'unknown';
    const record={label:sp.speaker||roleNames[role],date:session.date||'',text:sp.text,role,source:sp.source||session.source||'',party:sp.party||'',session:session.committee||''};
    if(!isChairSpeech(sp)){a.push(record);continue}
-   const t=speechDisplayText(record),classified=chairSpeechClassification(t);
+   const t=speechDisplayText(record),classified=chairSpeechForCase(t,c,session,sp);
    const evidence=stanceMap.get(si+':'+pi)||matchedRegisteredStance(sp,session,c.stances||[]);
    if(evidence){a.push({...record,role:'member'});continue}
    for(const part of classified.parts)a.push({...record,text:part.text,role:part.kind==='procedure'?'chair':part.kind==='question'?'member':'chairUnknown'});
@@ -646,6 +646,19 @@ function chairSpeechClassification(text){
  return {parts:grouped,kind,text:grouped.filter(p=>p.kind==='question').map(p=>p.text).join('')};
 }
 
+
+// Verified Toshima chair turns: source-bound determinations; no change to other councils.
+const toshima28Procedure={"215":"それでは、陳情の審査に戻りたいというふうに思います。退場される職員もいますが、7陳情第28号、高際みゆき区長居住マンションの家賃を豊島区の税金で支払っている嫌疑に関する実態解明を求める陳情。陳情文を事務局に朗読していただきます。<PAGE=\"34\">","217":"朗読が終わりました。理事者から説明がございます。","219":"説明が終わりました。質疑を行います。いかがですか。","221":"本部長。","223":"ほかにございますか。","245":"ほかに御質疑ございますか。ないですか。取扱いも含めて御発言願います。","286":"先ほどの、いいですか。","288":"それでは、ほかに御質疑ございますか。","294":"ほかにございますか。","298":"ほかにございますか。","307":"ほかに取扱いも含め御発言をお願いします。","311":"はい。(「不採択ですか、採択」と呼ぶ者あり)採択ですよね。","315":"はい。御意見が出そろいましたので、採決を行います。(「委員長、・・・いいですか。ちょっと発言し忘れちゃったことがありまして、・・・いただけるのであれば」と呼ぶ者あり)","317":"はい。それでは採決に入ります。まず、継続という御主張がございましたので、継続についてお諮りいたしたいと存じます。7陳情第28号については、閉会中の継続審査とすべきものと決定することに賛成の方は挙手を願います。〔賛成者挙手〕","318":"挙手少数ですので、継続は否決されました。森委員、取扱いを改めて。","320":"はい。分かりました。それでは、採決に入りますので、よろしいですか。退席されますか。〔森委員退席〕","321":"それでは、採決に入ります。7陳情第28号について、採択することに賛成の方は挙手を願います。〔賛成者挙手〕","322":"挙手少数と認めます。よって、7陳情第28号は、不採択とすべきものと決定いたしました。"};
+const toshimaProcedureFragments=new Set(["理事者から説明があります。","挙手多数と認めます。","挙手少数と認めます。","異議なしと認めます。","────────────────────────────────────────","理事者から説明がございます。","御苦労さまでした。","2件一括して理事者から説明があります。","挙手少数ですので、継続は否決されました。","続いて、理事者から説明がございます。","はい、ありがとうございます。","はい、ありがとうございました。","お疲れさまでした。","<PAGE=\"36\">","ほかに御質疑ございますか。","続いて、理事者から説明があります。","2件一括して理事者から説明がございます。","それでは、理事者から説明がございます。","それでは、このまま質疑を続けさせていただきます。","3件一括して理事者より説明がございます。","<PAGE=\"17\">"]);
+function chairSpeechForCase(t,c,s,sp){
+ const result=chairSpeechClassification(t);
+ if(c.org!=='豊島区'&&c.id!=='pet-5fe2cfa37de7968c5b950441')return result;
+ const normalize=x=>String(x).normalize('NFKC').replace(/\s/g,'');
+ if(c.id==='pet-5fe2cfa37de7968c5b950441'&&s.meeting_id==='R071002B03'&&normalize(sp.speaker)==='高橋佳代子委員長'&&toshima28Procedure[sp.sequence]===normalize(t))return {parts:[{kind:'procedure',text:t}],kind:'procedure',text:''};
+ const parts=result.parts.map(p=>p.kind==='unknown'&&toshimaProcedureFragments.has(normalize(p.text))?{...p,kind:'procedure'}:p);
+ return {parts,kind:parts.some(p=>p.kind==='question')?'question':parts.some(p=>p.kind==='unknown')?'chairUnknown':'procedure',text:parts.filter(p=>p.kind==='question').map(p=>p.text).join('')};
+}
+
 function memberSpeechSummary(c){
  const rows=[],sessions=Array.isArray(c.sessions)?c.sessions:[];
  const council=O.find(o=>String(o.id)===councilId(c));
@@ -680,7 +693,7 @@ function memberSpeechSummary(c){
     const individual=personal||evidence.scope==='personal'||noCaucus;
     kind=individual?'personal':evidence.scope==='caucus'||evidence.party?'caucus':'stanceUnknown';
    }else if(chair){
-    const classified=chairSpeechClassification(t);
+    const classified=chairSpeechForCase(t,c,session,sp);
     kind=classified.kind;metricText=classified.text;
    }else if(analysis.procedureKeys.has(si+':'+pi))kind='procedure';
    else if(!position&&!representation&&substantive)kind='question';
