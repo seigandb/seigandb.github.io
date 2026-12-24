@@ -112,7 +112,7 @@ function numberLabel(c){const n=officialNumber(c);return n?(n.includes(c.kind)?n
 function coverageCard(c,mode=listMode){const i=recordInfo(c),title='<a class="resulttitle" href="'+caseURL(c)+'" data-preview="'+E(c.id)+'">'+E(c.title)+'</a>',meta='<small>'+E(c.org+'議会 ｜ '+c.year+'年 ｜ '+numberLabel(c))+'</small>',save='<button type="button" aria-label="調査リスト" data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★':'☆')+'</button>',read='<a class="case-open" href="'+caseURL(c)+(i.speeches?'&view=line':'')+'">'+(i.speeches?'LINE風議事録を読む':'案件詳細・審査記録')+' ›</a>';
  const extra=mode==='detail'?'<div class="record-grid">'+[['基本情報',true],['審査経過',i.events||i.sessions>0],['発言記録',i.speeches>0],['動画',false]].map(([t,v])=>'<span class="'+(v?'yes':'no')+'">'+(v?'✓ ':'— ')+t+'</span>').join('')+'</div>':'';
  const counts=mode==='large'&&i.speeches?'<div class="record-counts"><strong>'+i.speeches+'<small> 発言</small></strong><strong>'+i.sessions+'<small> 収録審査</small></strong></div>':'';
- return '<article class="case-list-card coverage-card mode-'+mode+' level-'+i.level+(chosen===c.id?' selected':'')+'" data-record-level="'+i.level+'" data-case-id="'+E(c.id)+'"><div class="row between">'+meta+statusBadge(c)+'</div>'+title+counts+extra+'<div class="record-description">'+E(statusText(c))+'</div><div class="row between">'+resultTag(c)+'<small>'+E(c.committee||'委員会未確認')+'</small>'+save+'</div>'+pdfMarkup(c,true)+read+'</article>';
+ return '<article class="case-list-card coverage-card mode-'+mode+' level-'+i.level+(chosen===c.id?' selected':'')+'" data-record-level="'+i.level+'" data-case-id="'+E(c.id)+'"><div class="row between">'+meta+statusBadge(c)+'</div>'+title+titleMinutesBadges(c)+counts+extra+'<div class="record-description">'+E(statusText(c))+'</div><div class="row between">'+resultTag(c)+'<small>'+E(c.committee||'委員会未確認')+'</small>'+save+'</div>'+pdfMarkup(c,true)+read+'</article>';
 }
 function renderCaseList(rows){if(listMode==='group'){return '<div class="case-list grouped">'+['minutes','history','basic','unknown'].map(l=>{const a=rows.filter(c=>recordInfo(c).level===l);return a.length?'<section class="coverage-group"><h3>'+coverageLabel[l]+' ('+a.length+'件・表示中)</h3>'+a.map(c=>coverageCard(c,'stripe')).join('')+'</section>':''}).join('')+'</div>'}return '<div class="case-list">'+rows.map(c=>coverageCard(c)).join('')+'</div>'}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-list-mode]');if(t&&LIST_MODES.some(x=>x[0]===t.dataset.listMode)){listMode=t.dataset.listMode;try{localStorage.setItem('seiganListModeV1',listMode)}catch{}render()}});
@@ -155,7 +155,7 @@ function home(){main.innerHTML='<section class="panel hero"><h1>全国の請願�
 function getFiltered(p){const q=(p.get('q')||'').normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean),topic=p.get('topic');return sortCases(C.filter(c=>(p.get('mine')!=='1'||myIds.includes(councilId(c)))&&(!p.get('orgid')||councilId(c)===p.get('orgid'))&&(!p.get('org')||c.org===p.get('org'))&&(!p.get('year')||String(c.year)===p.get('year'))&&(!p.get('kind')||c.kind===p.get('kind'))&&(!p.get('result')||c.result===p.get('result'))&&(!p.get('committee')||c.committee===p.get('committee'))&&(!p.get('original')||bodyPDF(c))&&(!p.get('pdf')||pdfDocs(c).some(d=>d.status!=='unavailable'))&&(!topic||!topics[topic]||new RegExp(topics[topic]).test(c.title))&&q.every(t=>(c.title+' '+c.org+' '+c.number+' '+officialNumber(c)).normalize('NFKC').toLowerCase().includes(t))))}
 function searchCouncilNames(){const names=unique(C.map(c=>c.org));const wanted=new Set(names);const ordered=unique([...O].sort(orgSort).map(o=>o.name)).filter(n=>wanted.has(n));const seen=new Set(ordered);return ordered.concat(names.filter(n=>!seen.has(n)).sort((a,b)=>a.localeCompare(b,'ja')));}
 function filters(p){const mine=p.get('mine')==='1';return '<form id="filters" class="filters panel">'+(mine?'<input type="hidden" name="mine" value="1"><label>登録自治体</label><select name="orgid"><option value="">登録自治体すべて</option>'+myIds.map(id=>'<option value="'+E(id)+'" '+(p.get('orgid')===id?'selected':'')+'>'+E(orgById.get(id).name)+'</option>').join('')+'</select>':'')+'<h2>検索条件</h2><label for="fq">件名・キーワード</label><input id="fq" name="q" value="'+E(p.get('q'))+'">'+[...(mine?[]:[['org','対象議会',searchCouncilNames()]]),['year','提出・掲載基準年',['2026','2025','2024','2023','2022']],['kind','文書種類',unique(C.map(c=>c.kind))],['result','審査結果',unique(C.map(c=>c.result)).sort()],['committee','委員会',unique(C.map(c=>c.committee)).sort()],['topic','政策分野',Object.keys(topics)]].map(([k,t,a])=>'<label>'+t+'</label><select name="'+k+'"><option value="">すべて</option>'+opts(a,p.get(k))+'</select>').join('')+'<label>収録状況</label><select name="record"><option value="">すべて</option>'+['minutes','history','basic'].map(v=>'<option value="'+v+'" '+(p.get('record')===v?'selected':'')+'>'+coverageLabel[v]+'</option>').join('')+'</select><label><input type="checkbox" name="original" value="1" style="width:auto" '+(p.get('original')?'checked':'')+'> 本文PDFリンクあり</label><label><input type="checkbox" name="pdf" value="1" style="width:auto" '+(p.get('pdf')?'checked':'')+'> 公式関連PDFリンクあり</label><div class="row" style="margin-top:12px"><button class="primary">絞り込む</button><a href="'+(mine?'#search?mine=1':'#search')+'">解除</a></div></form>'}
-function preview(c){return c?panel('案件プレビュー','<small>'+E(c.org+'議会　'+c.year+'年　'+numberLabel(c))+'</small><h3 style="margin-top:12px">'+E(c.title)+'</h3><p>'+E(c.result||'未確認')+'</p><p>'+E(c.committee||'委員会未確認')+'</p><p>'+link(c.original,'公式原本PDF')+'</p><p>'+link(c.source,'公式出典')+'</p><a href="'+caseURL(c)+'">個別詳細を開く ›</a><p><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'調査リストから削除':'調査リストに追加')+'</button></p>'):panel('案件プレビュー','<p class="muted">一覧から案件を選択してください。</p>')}
+function preview(c){return c?panel('案件プレビュー','<small>'+E(c.org+'議会　'+c.year+'年　'+numberLabel(c))+'</small><h3 style="margin-top:12px">'+E(c.title)+'</h3>'+titleMinutesBadges(c)+'<p>'+E(c.result||'未確認')+'</p><p>'+E(c.committee||'委員会未確認')+'</p><p>'+link(c.original,'公式原本PDF')+'</p><p>'+link(c.source,'公式出典')+'</p><a href="'+caseURL(c)+'">個別詳細を開く ›</a><p><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'調査リストから削除':'調査リストに追加')+'</button></p>'):panel('案件プレビュー','<p class="muted">一覧から案件を選択してください。</p>')}
 function search(){const p=params(),a=getFiltered(p).filter(c=>!p.get('record')||recordInfo(c).level===p.get('record'));if(listPriority||listMode==='group')a.sort((x,y)=>coverageRank[recordInfo(y).level]-coverageRank[recordInfo(x).level]);lastResults=a.map(c=>c.id);if(!a.some(c=>c.id===chosen))chosen='';main.innerHTML=header(p.get('record')==='minutes'?'議事録が読める案件一覧':p.get('mine')==='1'?'マイ自治体の検索':'全国検索','取得済みの案件を対象に検索します。未取得の組織は検索結果に含まれません。')+'<div class="layout '+(research?'research':'')+'">'+filters(p)+'<section class="panel"><div class="row between"><h2>検索結果 '+a.length+'件</h2><button id="researchMode">'+(research?'標準表示':'調査モード')+'</button></div><p class="muted">検索範囲：'+E(p.get('mine')==='1'?(orgById.get(p.get('orgid'))?.name||'マイ自治体のみ'):p.get('org')||'登録済み全議会')+'　'+E(p.get('year')||'全対象年')+'</p>'+listControls()+renderCaseList(a.slice(0,limit))+(a.length>limit?'<p><button id="more">さらに50件表示（残り'+(a.length-limit)+'件）</button></p>':'')+(!a.length?notice('取得済み範囲に該当する案件がありません。'):'')+'</section>'+(research?preview(C.find(c=>c.id===chosen)):'')+'</div>';if(p.get('q')?.trim() && p.get('mine')!=='1'){
  const section=document.createElement('section');
  section.className='panel';
@@ -226,6 +226,75 @@ function setCasePresentation(key,value){
 }
 
 const roleNames={document:'案件資料',procedure:'手続記録',result:'審査結果',member:'議員',official:'理事者',staff:'議会事務局',witness:'意見陳述者',auditor:'監査委員',chair:'議事進行',unknown:'発言者・役割未確認',chairUnknown:'委員長等・発言内容未確定'};
+
+// Title-level coverage flags. Debate direction is the speaker's stated procedural direction,
+// which can refer to a committee report rather than approval of the petition itself.
+function titleMinutesFlags(sessions){
+ let flags=0;
+ for(const s of (Array.isArray(sessions)?sessions:[])){
+  const speech=(s?.speeches||[]).filter(x=>typeof x?.text==='string'&&x.text.trim());
+  if(!speech.length)continue;
+  const venue=historyVenue(s);
+  if(venue==='committee'){flags|=1;continue;}
+  if(venue!=='plenary')continue;
+  flags|=2;
+  if(s.joint===true||(s.joint_case_ids?.length||0)>1||(s.joint_cases?.length||0)>1)continue;
+  for(const sp of speech){
+   if(sp.role!=='member'||!sp.speaker||/委員長報告|議長$/.test(sp.speaker))continue;
+   const t=sp.text.normalize('NFKC').replace(/\s/g,'');
+   // A first-person, affirmative declaration of debate; reports, votes and quoted discussion excluded.
+   const found=[...t.matchAll(/(賛成|反対)(?:の立場(?:から|で)|の)?討論(?:を)?(?:させていただき(?:ます|たく)|いたします|します|行います|行ないます|申し上げます|とさせていただきます)/g)].map(m=>m[1]);
+   if(found.length&&new Set(found).size===1){flags|=found[0]==='賛成'?4:8;}
+  }
+ }
+ return flags;
+}
+const titleBadgeCache=new Map();
+const titleBadgeJobs=new Map();
+function titleBadgeContent(flags){
+ let html='';
+ if(flags&1)html+='<span class="tm-badge tm-committee">委員会議事録あり</span>';
+ if(flags&4)html+='<span class="tm-badge tm-pro" title="委員長報告等への賛成討論を含みます。陳情そのものへの賛成とは限りません。">本会議 <strong>賛成討論あり</strong></span>';
+ if(flags&8)html+='<span class="tm-badge tm-con" title="委員長報告等への反対討論を含みます。陳情そのものへの反対とは限りません。">本会議 <strong>反対討論あり</strong></span>';
+ if((flags&2)&&!(flags&12))html+='<span class="tm-badge tm-plenary">本会議議事録あり</span>';
+ return html;
+}
+function titleMinutesBadges(c,detail=false){
+ const loader=window.seiganLoader,ref=loader.lookup[c.id],path=ref?.detail||ref?.shard;
+ const key=path&&loader.index.files[path]?.sha256;
+ let flags;
+ if(Array.isArray(c.sessions)&&c.sessions.length)flags=titleMinutesFlags(c.sessions);
+ else if(key&&titleBadgeCache.has(c.id+':'+key))flags=titleBadgeCache.get(c.id+':'+key);
+ else if(recordInfo(c).speeches>0&&ref)return '<div class="tm-badges" data-tm-case="'+E(c.id)+'" aria-live="polite"></div>';
+ else return '';
+ if(key)titleBadgeCache.set(c.id+':'+key,flags);
+ const content=titleBadgeContent(flags);
+ return content?'<div class="tm-badges" aria-label="収録議事録・討論">'+content+'</div>'+(detail&&(flags&12)?'<p class="tm-note">※賛否は討論時の対象（委員長報告等）に対するもので、請願・陳情自体への賛否とは限りません。</p>':''):'';
+}
+let titleBadgeObserver;
+function watchTitleMinutesBadges(){
+ if(titleBadgeObserver)titleBadgeObserver.disconnect();
+ const els=[...main.querySelectorAll('[data-tm-case]')];
+ const hydrate=async el=>{
+  const id=el.dataset.tmCase,loader=window.seiganLoader,ref=loader.lookup[id],path=ref?.detail||ref?.shard;
+  if(!path)return;
+  const key=id+':'+loader.index.files[path]?.sha256;
+  try{
+   if(!titleBadgeCache.has(key)){
+    if(!titleBadgeJobs.has(key)){
+     const job=(async()=>{const d=await loader.file(path);const c=ref.detail?(d.case_id===id?d.fields:null):d.cases.find(x=>x.id===id);if(!c)throw Error('case identity mismatch');const v=titleMinutesFlags(c.sessions);titleBadgeCache.set(key,v);return v;})();
+     titleBadgeJobs.set(key,job);job.finally(()=>titleBadgeJobs.delete(key)).catch(()=>{});
+    }
+    await titleBadgeJobs.get(key);
+   }
+   if(el.isConnected){el.innerHTML=titleBadgeContent(titleBadgeCache.get(key));el.removeAttribute('data-tm-case');}
+  }catch(e){if(el.isConnected){el.textContent='議事録区分を確認できません';el.classList.add('tm-note');}}
+ };
+ if('IntersectionObserver' in window){titleBadgeObserver=new IntersectionObserver(items=>{for(const item of items)if(item.isIntersecting){titleBadgeObserver.unobserve(item.target);hydrate(item.target);}}, {rootMargin:'240px'});els.forEach(el=>titleBadgeObserver.observe(el));}
+ else els.slice(0,50).forEach(hydrate);
+}
+(function(){const st=document.createElement('style');st.textContent='.tm-badges{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 6px;align-items:center}.tm-badges:empty{display:none}.tm-badges[data-tm-case]:empty{display:block;min-height:1px;margin:0}.tm-badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;font-size:13px;font-weight:700;line-height:1.4;padding:4px 9px;border-radius:6px;border:1px solid;white-space:normal}.tm-committee{color:#174a79;background:#e9f3ff;border-color:#a1c6e9}.tm-plenary{color:#334155;background:#f1f5f9;border-color:#b8c5d1}.tm-pro{color:#145b36;background:#e0f5e8;border-color:#75b990}.tm-con{color:#9a2431;background:#ffebed;border-color:#d1959b}.tm-badge strong{font-size:14px;font-weight:800}.tm-note{font-size:12px;color:#465568;margin:2px 0 12px;line-height:1.5}@media(max-width:600px){.tm-badge{font-size:12px;padding:4px 7px}.tm-badge strong{font-size:13px}}';document.head.append(st)})();
+
 function historyVenue(s){
  const explicit=s.meeting_type||s.venue;
  if(explicit==='plenary'||explicit==='committee')return explicit;
@@ -774,7 +843,7 @@ function memberSpeechSummaryView(c){
  const sections=rows.map(s=>'<section class="member-session-summary"><h3>'+E(s.date)+'　'+E(s.committee)+'</h3>'+notice(s.rosterVerified?'公式の会議当日出席者情報を使用。個別案件の審査時点の在席は未確認です。':'出席者名簿は未収録です。発言者を確認できた議員のみ掲載し、欠席は推定しません。')+(s.joint?notice('共同審査の収録発言を含みます。個別案件だけの発言数ではありません。'):'')+(s.partial?notice('未定稿または部分収録の集計です。'):'')+(s.members.length?'<h4>会議別発言回数（分類内訳）</h4><div class="tablewrap"><table><thead><tr><th>議員名・役職</th>'+cols.map(x=>numberHead(x[1])).join('')+'</tr></thead><tbody>'+s.members.map(m=>'<tr><th scope="row">'+E(m.name)+(m.attendance?'（当日出席確認）':'')+'</th>'+cols.map(x=>cell(fmt(m[x[0]]))).join('')+'</tr>').join('')+'<tr><th>合計</th>'+cols.map(x=>cell(fmt(s.members.reduce((n,m)=>n+m[x[0]],0)))).join('')+'</tr></tbody></table></div><h4>通常発言（議事進行・態度表明を除く）</h4>'+ordinaryTable(s.members)+'<h4>態度表明（別枠）</h4>'+stanceTable(s.members):notice('氏名を確認できた議員の収録発言はありません。'))+(s.unidentified?notice('氏名未確認の議員・議事進行発言：'+s.unidentified+'回（個人集計外）'):'')+'<p>'+link(s.source,'公式議事録')+(s.rosterSource?'　'+link(s.rosterSource,'公式出席者出典'):'')+'</p></section>').join('');
  return '<section class="panel member-speech-summary"><h2>出席議員・議員別発言集計</h2>'+notice('収録された発言記録単位の自動集計です。理事者・事務局職員は対象外です。発言量は活動の一側面で、質・政策への貢献を直接評価する指標ではありません。')+(rows.length?notice('通常発言の回数・文字数・平均から、議事進行と態度表明（会派代表・個人・主体未確定）を除外します。態度表明は別枠で集計し、通常発言と重複計上しません。一般議員の分類未確定の発言は通常発言に含めます。委員長・議長等は発言内容で分類し、質問・意見を含む発言は原記録1回として議事進行部分の文字数を除外します。質問・意見と確認できない委員長等の発言は内容未確定として別枠にし、通常発言の集計に含めません。発言者見出し（判別できるもの）・空白・改行を除き、句読点は1文字と数えます。平均は小数第1位、対象0回は「—」です。自動分類には誤判定の可能性があります。総合計は表記が一致する議員ごとの収録会議合計です。共同審査・部分収録は各会議の注記をご確認ください。'):'')+overview+(sections||notice('議事録未収録のため、出席者・発言回数・文字数は未確認です。'))+'</section>';
 }
-function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id);const body=providedBodyImages(c)+embeddedBody(c)+caseStances(c)+historyView(c)+'<details><summary>公式PDF・関連資料</summary>'+pdfMarkup(c)+'</details>'+(caseStats==='show'?memberSpeechSummaryView(c):'');main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section id="caseExportContent" class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+numberLabel(c))+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1><div class="row no-print"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div>'+caseActions(c)+body+'</section>';document.querySelector('#caseWord').onclick=()=>caseWord(c);document.querySelector('#casePdf').onclick=()=>printCase(c);document.querySelector('#copyShareCase').onclick=async()=>{const url=sharedCaseURL(c);try{await navigator.clipboard.writeText(url);const status=document.querySelector('#shareCopyStatus');if(status)status.textContent='コピーしました'}catch{prompt('共有URLをコピーしてください',url)}};document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+numberLabel(c)+' '+c.title+'\n'+c.source+'\n'+sharedCaseURL(c);try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
+function detail(){const c=C.find(x=>x.id===params().get('id'));if(!c){main.innerHTML=notice('案件が見つかりません');return}const ids=lastResults.includes(c.id)?lastResults:sortCases(C.filter(x=>x.org===c.org)).map(x=>x.id),i=ids.indexOf(c.id);const body=providedBodyImages(c)+embeddedBody(c)+caseStances(c)+historyView(c)+'<details><summary>公式PDF・関連資料</summary>'+pdfMarkup(c)+'</details>'+(caseStats==='show'?memberSpeechSummaryView(c):'');main.innerHTML='<div class="row between"><a href="#'+E(previousSearch)+'" data-back="1">‹ 元の一覧へ</a><div class="row">'+(i>0?'<a href="#case?id='+E(ids[i-1])+'">‹ 前の案件</a>':'')+'<small>'+(i+1)+' / '+ids.length+'</small>'+(i<ids.length-1?'<a href="#case?id='+E(ids[i+1])+'">次の案件 ›</a>':'')+'</div></div><section id="caseExportContent" class="panel" style="margin-top:14px"><small>'+E(c.org+'議会　｜　'+c.year+'年　｜　'+numberLabel(c))+'</small><h1 style="margin-top:8px">'+E(c.title)+'</h1>'+titleMinutesBadges(c,true)+'<div class="row no-print"><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'★ 保存済み':'☆ 調査リストへ')+'</button><button id="copy">引用・URLコピー</button></div>'+caseActions(c)+body+'</section>';document.querySelector('#caseWord').onclick=()=>caseWord(c);document.querySelector('#casePdf').onclick=()=>printCase(c);document.querySelector('#copyShareCase').onclick=async()=>{const url=sharedCaseURL(c);try{await navigator.clipboard.writeText(url);const status=document.querySelector('#shareCopyStatus');if(status)status.textContent='コピーしました'}catch{prompt('共有URLをコピーしてください',url)}};document.querySelector('#copy').onclick=async()=>{const t=c.org+'議会 '+c.year+'年 '+numberLabel(c)+' '+c.title+'\n'+c.source+'\n'+sharedCaseURL(c);try{await navigator.clipboard.writeText(t)}catch{prompt('コピーしてください',t)}}}
 function stats(){main.innerHTML=header('統計・比較','取得済み一覧の集計。総受理件数とは異なります。')+metrics()+panel('年度別登録件数',[2022,2023,2024,2025,2026].map(y=>'<h3>'+y+'年</h3>'+unique(C.map(c=>c.org)).sort().map(o=>{const n=C.filter(c=>c.year===y&&c.org===o).length;return '<div class="row" style="margin:8px 0"><span style="width:70px">'+o+'</span><div class="bar"><i style="width:'+n/80*100+'%"></i></div><a href="#search?org='+encodeURIComponent(o)+'&year='+y+'">'+n+'件</a></div>'}).join('')).join(''))+notice('類似案件の自動判定は未整備です。')}
 function coverage(){const counts=regionCounts();main.innerHTML=header('収集状況','組織登録数と案件取得済み組織数を分離して表示')+metrics()+panel('地域別登録・案件取得状況',prefs.map(p=>{const a=O.filter(o=>o.pref===p);if(!a.length)return '';const n=a.filter(o=>(counts.get(String(o.id))?.count||0)>0).length;return '<div class="entry"><a href="'+E(regionURL(p))+'">'+E(p)+'</a><p><a href="'+E(regionURL(p,'all'))+'">組織登録 '+a.length+'</a>　／　<a href="'+E(regionURL(p,'acquired'))+'">案件取得済み '+n+'</a>　／　<a href="'+E(regionURL(p,'missing'))+'">案件未取得 '+(a.length-n)+'</a></p></div>'}).join(''))+panel('取得対象年','<p>'+unique(C.map(c=>c.org)).map(o=>E(o)+'：'+unique(C.filter(c=>c.org===o).map(c=>String(c.year))).sort().join('・')+'年').join('<br>')+'</p>')+notice('全国の総受理件数・網羅率は未確定です。')}
 
@@ -793,7 +862,7 @@ async function render(){
   }else{
    if(!coverageReady)await prepareCoverage();if(pdfRows.size!==C.length)await preparePDFs();
   }
-  if(route()!=='case')detailRouteKey='';if(generation===renderGeneration){renderNow();main.insertAdjacentHTML('afterbegin',modeBar()+minutesQuickLinks())}
+  if(route()!=='case')detailRouteKey='';if(generation===renderGeneration){renderNow();main.insertAdjacentHTML('afterbegin',modeBar()+minutesQuickLinks());watchTitleMinutesBadges()}
  }catch(e){
   if(generation!==renderGeneration)return;
   main.replaceChildren();
