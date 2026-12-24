@@ -231,7 +231,7 @@ function orgs(){
 function org(){const o=O.find(x=>x.id===params().get('id'));if(!o){main.innerHTML=notice('組織が見つかりません');return}const a=C.filter(c=>councilId(c)===String(o.id));main.innerHTML=header(o.name+'議会',o.pref+'　｜　現在の閲覧範囲：この組織')+panel('組織情報','<p>'+link(o.url,'公式サイト')+'</p><p>取得状況：'+E(acquisitionLabels[acquisitionStatus(o,regionCounts())])+'</p><p>自治体コード：'+E(o.municipality_code||'未確認')+'</p><p>一覧登録：'+(a.length?a.length+'件':'未取得')+'</p><p><a href="#orgs">地域・組織に戻る</a>　'+(a.length?'<a href="#search?orgid='+encodeURIComponent(o.id)+'">案件を検索</a>':'')+'</p>')+(a.length?panel('年度別一覧',[2026,2025,2024,2023,2022].map(y=>'<p><a href="#search?orgid='+encodeURIComponent(o.id)+'&year='+y+'">'+y+'年　'+a.filter(c=>c.year===y).length+'件</a></p>').join(''))+panel('掲載案件',sortCases(a).slice(0,8).map(entry).join('')):notice('案件一覧は未取得です。提出がないという意味ではありません。'))}
 
 
-const VIEW_MODES=[['cards','色分けカード'],['editorial','報道記事風'],['chat','対話形式'],['line','LINE風'],['compact','コンパクト'],['timeline','時系列'],['table','一覧表'],['minutes','議事録風']];
+const VIEW_MODES=HDITranscriptViews.views;
 // A shared URL affects this page, never the recipient's saved preferences by itself.
 const caseViewValid=v=>VIEW_MODES.some(x=>x[0]===v);
 const caseStatsValid=v=>v==='show'||v==='hide';
@@ -443,16 +443,7 @@ function historyView(c){
  const h=x=>'<h3>'+E(x.label)+'</h3>';
  const p=x=>'<p class="recordtext">'+E(x.text)+'</p>';
  const jumpAttr=x=>x.debate==='pro'||x.debate==='con'?' data-debate-direction="'+x.debate+'"':'';
- const renderHistoryGroup=a=>{let body='';
- if(caseView==='line')body='<div class="casechat">'+a.map(x=>'<div class="chatitem role-'+x.role+(x.role==='official'?' right':'')+(['chair','procedure','result'].includes(x.role)?' center':'')+'"'+jumpAttr(x)+'>'+meta(x)+'<div class="chatlabel">'+E(x.label)+' '+tag(x)+'</div><div class="bubble">'+E(x.text)+'</div>'+src(x)+'</div>').join('')+'</div>';
- else if(caseView==='cards')body='<div class="recordcards">'+a.map(x=>'<article class="recordcard role-'+x.role+'"'+jumpAttr(x)+'>'+tag(x)+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
- else if(caseView==='editorial')body='<div class="editorialview">'+a.map(x=>'<section'+jumpAttr(x)+'>'+meta(x)+h(x)+p(x)+src(x)+'</section>').join('')+'</div>';
- else if(caseView==='chat')body='<div class="dialogview">'+a.map(x=>'<article class="dialogrecord role-'+x.role+'"'+jumpAttr(x)+'><div>'+tag(x)+h(x)+meta(x)+'</div><div>'+p(x)+src(x)+'</div></article>').join('')+'</div>';
- else if(caseView==='compact')body='<div class="compactview">'+a.map(x=>'<article'+jumpAttr(x)+'>'+meta(x)+' <strong>'+E(x.label)+'</strong> '+tag(x)+' '+E(x.text)+' '+src(x)+'</article>').join('')+'</div>';
- else if(caseView==='timeline')body='<ol class="casetime">'+a.map(x=>'<li'+jumpAttr(x)+'>'+meta(x)+h(x)+p(x)+src(x)+'</li>').join('')+'</ol>';
- else if(caseView==='minutes')body='<div class="caseminutes">'+a.map(x=>'<article'+jumpAttr(x)+'>'+meta(x)+h(x)+p(x)+src(x)+'</article>').join('')+'</div>';
- else body='<div class="tablewrap"><table><thead><tr><th>日付</th><th>記録種別</th><th>内容</th></tr></thead><tbody>'+a.map(x=>'<tr'+jumpAttr(x)+'><td>'+E(x.date||'未確認')+'</td><td>'+E(x.label)+'</td><td>'+E(x.text)+' '+src(x)+'</td></tr>').join('')+'</tbody></table></div>';
- return body;};
+ const renderHistoryGroup=a=>HDITranscriptViews.render(caseView,a,{meta,src,tag,h,p,jumpAttr,content:x=>E(x.text),label:x=>E(x.label),date:x=>E(x.date||'未確認')});
  const groups=[['','掲載情報',a.filter(x=>!x.venue&&x.role!=='result')],['committee','委員会審査',a.filter(x=>x.venue==='committee')],['unknown','会議種別未確認',a.filter(x=>x.venue==='unknown')],['plenary','本会議（討論・議決関係）',a.filter(x=>x.venue==='plenary')],['result','公式一覧の審議・議決結果',a.filter(x=>!x.venue&&x.role==='result')]];
  const body=groups.filter(g=>g[2].length).map(([key,label,rows])=>'<section class="historygroup" data-venue="'+key+'"'+(key==='plenary'?' style="margin-top:40px;padding-top:16px;border-top:5px solid #183a5c"':key==='committee'?' style="margin-top:24px"':'')+'>'+historyGroupHeading(key,label)+renderHistoryGroup(rows.slice().sort((x,y)=>String(x.date||'').localeCompare(String(y.date||''))))+'</section>').join('')+(all.some(x=>x.venue==='committee')&&!all.some(x=>x.venue==='plenary')?notice('本会議の討論・議決関係の原文は未掲載です。討論がなかったことを示すものではありません。'):'');
  const speechCount=all.filter(x=>['member','official','chair','unknown','chairUnknown','staff','witness','auditor'].includes(x.role)).length;
