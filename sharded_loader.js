@@ -13,7 +13,7 @@ class Catalogue {
   const resolved=await Promise.all(sessions.map(async s=>{
    if(!s.shared_speech_case)return s;
    const id=s.shared_speech_case, ids=s.joint_case_ids;
-   if(!s.joint||!Array.isArray(ids)||ids.length!==2||!ids.includes(id)||!ids.includes(d.case_id)||id===d.case_id||s.speeches?.length!==0||this.lookup?.[d.case_id]?.detail!==path)throw Error('invalid joint reference');
+   if(!s.joint||!Array.isArray(ids)||ids.length<2||ids.length>70||new Set(ids).size!==ids.length||ids.some(k=>typeof k!=="string"||!Object.hasOwn(this.lookup||{},k)||!this.lookup[k].detail)||!ids.includes(id)||!ids.includes(d.case_id)||id===d.case_id||s.speeches?.length!==0||this.lookup?.[d.case_id]?.detail!==path)throw Error('invalid joint reference');
    const src=this.lookup[id]?.detail;
    if(!src||src===path)throw Error('missing joint source');
    const other=await this.checkedFile(src);
