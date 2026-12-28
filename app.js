@@ -76,10 +76,11 @@ async function prepareCoverage(){
  coveragePromise=(async()=>{const loader=window.seiganLoader,index=loader.index;
  if(index.files['data/record_coverage.json']){
  const data=await loader.file('data/record_coverage.json');
- if(Object.keys(data).length===C.length&&C.every(c=>Object.hasOwn(data,c.id)&&['minutes','history','basic'].includes(data[c.id].level)&&Number.isInteger(data[c.id].speeches)&&Number.isInteger(data[c.id].sessions))){for(const c of C)coverageRows.set(c.id,data[c.id]);coverageReady=true;return}
+ if(Object.keys(data).length===C.length&&C.every(c=>Object.hasOwn(data,c.id)&&data[c.id].revision===index.files[loader.lookup[c.id].detail||loader.lookup[c.id].shard]?.sha256&&['minutes','history','basic'].includes(data[c.id].level)&&Number.isInteger(data[c.id].speeches)&&Number.isInteger(data[c.id].sessions))){for(const c of C)coverageRows.set(c.id,data[c.id]);coverageReady=true;return}
  }
- await Promise.all(index.shards.map(async sh=>{const data=await loader.file(sh.path);for(const c of data.cases){const events=Array.isArray(c.events)&&c.events.some(t=>typeof t==='string'&&t.trim());coverageRows.set(c.id,{level:events?'history':'basic',speeches:0,sessions:0,events})}}));
- await Promise.all(Object.entries(loader.lookup).filter(([id,v])=>v.detail).map(async ([id,v])=>{const d=await loader.file(v.detail);if(d.case_id!==id)throw Error('detail identity mismatch');const sessions=(d.fields.sessions||[]).map(x=>(x.speeches||[]).filter(t=>typeof t.text==='string'&&t.text.trim())).filter(x=>x.length);const n=sessions.reduce((a,x)=>a+x.length,0);const old=recordInfo({id});coverageRows.set(id,{level:n?'minutes':old.level,speeches:n,sessions:sessions.length,events:old.events,draft:(d.fields.sessions||[]).some(x=>x.edition==='draft'),joint:(d.fields.sessions||[]).some(x=>x.joint===true)})}));
+ const bounded=async(items,fn)=>{let i=0;await Promise.all(Array.from({length:Math.min(8,items.length)},async()=>{while(i<items.length)await fn(items[i++])}))};
+ await bounded(index.shards,async sh=>{const data=await loader.file(sh.path);for(const c of data.cases){const events=Array.isArray(c.events)&&c.events.some(t=>typeof t==='string'&&t.trim());coverageRows.set(c.id,{level:events?'history':'basic',speeches:0,sessions:0,events})}});
+ await bounded(Object.entries(loader.lookup).filter(([id,v])=>v.detail),async ([id,v])=>{const d=await loader.file(v.detail);if(d.case_id!==id)throw Error('detail identity mismatch');const sessions=(d.fields.sessions||[]).map(x=>(x.speeches||[]).filter(t=>typeof t.text==='string'&&t.text.trim())).filter(x=>x.length);const n=sessions.reduce((a,x)=>a+x.length,0);const old=recordInfo({id});coverageRows.set(id,{level:n?'minutes':old.level,speeches:n,sessions:sessions.length,events:old.events,draft:(d.fields.sessions||[]).some(x=>x.edition==='draft'),joint:(d.fields.sessions||[]).some(x=>x.joint===true)})});
  coverageReady=true;
  })();try{await coveragePromise}finally{coveragePromise=null}
 }
