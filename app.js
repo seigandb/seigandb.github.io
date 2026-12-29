@@ -195,7 +195,37 @@ function venueQuickLinks(){return '<div class="chips" aria-label="本会議・�
 
 function filters(p){const mine=p.get('mine')==='1';return '<form id="filters" class="filters panel">'+(mine?'<input type="hidden" name="mine" value="1"><label>登録自治体</label><select name="orgid"><option value="">登録自治体すべて</option>'+myIds.map(id=>'<option value="'+E(id)+'" '+(p.get('orgid')===id?'selected':'')+'>'+E(orgById.get(id).name)+'</option>').join('')+'</select>':p.get('orgid')?'<input type="hidden" name="orgid" value="'+E(p.get('orgid'))+'"><p>対象議会：'+E(orgById.get(p.get('orgid'))?.name||'未確認')+'</p>':'')+'<h2>検索条件</h2><label for="fq">件名・キーワード</label><input id="fq" name="q" value="'+E(p.get('q'))+'">'+[...(mine||p.get('orgid')?[]:[['org','対象議会',searchCouncilNames()]]),['year','提出・掲載基準年',Array.from(new Set(C.map(c=>String(c.year)))).sort().reverse()],['kind','文書種類',unique(C.map(c=>c.kind))],['result','審査結果',unique(C.map(c=>c.result)).sort()],['committee','委員会',unique(C.map(c=>c.committee)).sort()],['topic','政策分野',Object.keys(topics)]].map(([k,t,a])=>'<label>'+t+'</label><select name="'+k+'"><option value="">すべて</option>'+opts(a,p.get(k))+'</select>').join('')+'<label>収録状況</label><select name="record"><option value="">すべて</option>'+['minutes','history','basic'].map(v=>'<option value="'+v+'" '+(p.get('record')===v?'selected':'')+'>'+coverageLabel[v]+'</option>').join('')+'</select>'+venueSearchFields(p)+'<label><input type="checkbox" name="original" value="1" style="width:auto" '+(p.get('original')?'checked':'')+'> 本文PDFリンクあり</label><label><input type="checkbox" name="pdf" value="1" style="width:auto" '+(p.get('pdf')?'checked':'')+'> 公式関連PDFリンクあり</label><div class="row" style="margin-top:12px"><button class="primary">絞り込む</button><a href="'+(mine?'#search?mine=1':'#search')+'">解除</a></div></form>'}
 function preview(c){return c?panel('案件プレビュー','<small>'+E(c.org+'議会　'+c.year+'年　'+numberLabel(c))+'</small><h3 style="margin-top:12px">'+E(c.title)+'</h3>'+titleMinutesBadges(c)+'<p>'+E(c.result||'未確認')+'</p><p>'+E(c.committee||'委員会未確認')+'</p><p>'+link(c.original,'公式原本PDF')+'</p><p>'+link(c.source,'公式出典')+'</p><a href="'+caseURL(c)+'">個別詳細を開く ›</a><p><button data-save="'+E(c.id)+'">'+(saved.includes(c.id)?'調査リストから削除':'調査リストに追加')+'</button></p>'):panel('案件プレビュー','<p class="muted">一覧から案件を選択してください。</p>')}
-function search(){const p=params(),a=getFiltered(p).filter(c=>(!p.get('record')||recordInfo(c).level===p.get('record'))&&venueSearchMatch(c,venueSearchMask(p)));if(listPriority||listMode==='group')a.sort((x,y)=>coverageRank[recordInfo(y).level]-coverageRank[recordInfo(x).level]);lastResults=a.map(c=>c.id);if(!a.some(c=>c.id===chosen))chosen='';main.innerHTML=header(p.get('record')==='minutes'?'議事録が読める案件一覧':p.get('mine')==='1'?'マイ自治体の検索':p.get('catalog')==='1'?'一覧登録案件の明細':'全国検索','取得済みの案件を対象に検索します。未取得の組織は検索結果に含まれません。')+'<div class="layout '+(research?'research':'')+'">'+filters(p)+'<section class="panel"><div class="row between"><h2>検索結果 '+a.length+'件</h2><button id="researchMode">'+(research?'標準表示':'調査モード')+'</button></div><p class="muted">検索範囲：'+E(p.get('mine')==='1'?(orgById.get(p.get('orgid'))?.name||'マイ自治体のみ'):orgById.get(p.get('orgid'))?.name||p.get('org')||'登録済み全議会')+'　'+E(p.get('year')||'全対象年')+'</p>'+(venueSearchMask(p)?'<p class="muted" id="activeVenueFilters">条件：'+venueSearchOptions.filter(([k])=>p.get(k)==='1').map(([k,t])=>E(t)).join(' ＋ ')+'</p>':'')+listControls()+renderCaseList(a.slice(0,limit))+(a.length>limit?'<p><button id="more">さらに50件表示（残り'+(a.length-limit)+'件）</button></p>':'')+(!a.length?notice('取得済み範囲に該当する案件がありません。'):'')+'</section>'+(research?preview(C.find(c=>c.id===chosen)):'')+'</div>';if(p.get('q')?.trim() && p.get('mine')!=='1'){
+
+function receiptTuple(c){
+ const raw=String(c.number??'').normalize('NFKC').trim();
+ const parts=raw.match(/\d+/g);
+ if(!parts)return null;
+ return parts.map(Number);
+}
+function sortSearch(a,p){
+ const yd=p.get('yearOrder')==='asc'?1:-1,nd=p.get('numberOrder')==='asc'?1:-1;
+ const parsed=new Map(a.map(c=>[c.id,receiptTuple(c)]));
+ return a.sort((x,y)=>{
+  const years=(Number(x.year)-Number(y.year))*yd;
+  if(years)return years;
+  const u=parsed.get(x.id),v=parsed.get(y.id);
+  if(!u!==!v)return u?-1:1;
+  if(u&&v)for(let i=0;i<Math.max(u.length,v.length);i++){
+   const d=(u[i]??-1)-(v[i]??-1);if(d)return nd*d;
+  }
+  return x.org.localeCompare(y.org,'ja')||x.kind.localeCompare(y.kind,'ja')||x.id.localeCompare(y.id);
+ });
+}
+function orderControls(p){
+ const menu=(name,label,a,b)=>'<label>'+label+'<select name="'+name+'" form="filters" data-order><option value="desc">'+a+'</option><option value="asc" '+(p.get(name)==='asc'?'selected':'')+'>'+b+'</option></select></label>';
+ return '<div class="row" style="display:flex;flex-wrap:wrap;gap:1rem;margin:.8rem 0">'+menu('yearOrder','年の順序　','新しい年から','古い年から')+menu('numberOrder','同じ年の受付番号　','新しい順（大きい番号から）','古い順（小さい番号から）')+'</div><small>番号未確認は各年の末尾です。議事録優先・グループ表示では各グループ内で並べ替えます。</small>';
+}
+document.addEventListener('change',e=>{
+ if(!e.target.matches('select[data-order]'))return;
+ const p=params();p.set(e.target.name,e.target.value);limit=50;chosen='';go('search',Object.fromEntries(p.entries()));
+});
+
+function search(){const p=params(),a=getFiltered(p).filter(c=>(!p.get('record')||recordInfo(c).level===p.get('record'))&&venueSearchMatch(c,venueSearchMask(p)));sortSearch(a,p);if(listPriority||listMode==='group')a.sort((x,y)=>coverageRank[recordInfo(y).level]-coverageRank[recordInfo(x).level]);lastResults=a.map(c=>c.id);if(!a.some(c=>c.id===chosen))chosen='';main.innerHTML=header(p.get('record')==='minutes'?'議事録が読める案件一覧':p.get('mine')==='1'?'マイ自治体の検索':p.get('catalog')==='1'?'一覧登録案件の明細':'全国検索','取得済みの案件を対象に検索します。未取得の組織は検索結果に含まれません。')+'<div class="layout '+(research?'research':'')+'">'+filters(p)+'<section class="panel"><div class="row between"><h2>検索結果 '+a.length+'件</h2><button id="researchMode">'+(research?'標準表示':'調査モード')+'</button></div><p class="muted">検索範囲：'+E(p.get('mine')==='1'?(orgById.get(p.get('orgid'))?.name||'マイ自治体のみ'):orgById.get(p.get('orgid'))?.name||p.get('org')||'登録済み全議会')+'　'+E(p.get('year')||'全対象年')+'</p>'+(venueSearchMask(p)?'<p class="muted" id="activeVenueFilters">条件：'+venueSearchOptions.filter(([k])=>p.get(k)==='1').map(([k,t])=>E(t)).join(' ＋ ')+'</p>':'')+orderControls(p)+listControls()+renderCaseList(a.slice(0,limit))+(a.length>limit?'<p><button id="more">さらに50件表示（残り'+(a.length-limit)+'件）</button></p>':'')+(!a.length?notice('取得済み範囲に該当する案件がありません。'):'')+'</section>'+(research?preview(C.find(c=>c.id===chosen)):'')+'</div>';if(p.get('q')?.trim() && p.get('mine')!=='1'){
  const section=document.createElement('section');
  section.className='panel';
  const title=document.createElement('h2');
